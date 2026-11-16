@@ -65,6 +65,9 @@ class ToolConfig:
     project_exclude_table: str = (
         ""  # [tool.<name>] whose `exclude` list fills {project_excludes}
     )
+    use_declared_excludes: bool = (
+        False  # Also exclude paths the project excludes from ruff/black
+    )
 
 
 @dataclass

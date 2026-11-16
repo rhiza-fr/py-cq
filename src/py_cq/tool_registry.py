@@ -35,6 +35,7 @@ def load_tool_configs() -> dict[str, ToolConfig]:
             skip_if=tool_data.get("skip_if", ""),
             cache_invariant=tool_data.get("cache_invariant", ""),
             project_exclude_table=tool_data.get("project_exclude_table", ""),
+            use_declared_excludes=tool_data.get("use_declared_excludes", False),
         )
     return registry
 

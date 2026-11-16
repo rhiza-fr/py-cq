@@ -1,7 +1,13 @@
 """User config loader."""
 
+import re
 import tomllib
 from pathlib import Path
+
+# Characters allowed in a declared exclude that cq treats as a plain path.
+_PLAIN_PATH = re.compile(r"[\w.\-/]+")
+# Regex syntax around the path alternatives in black's exclude settings.
+_REGEX_NOISE = re.compile(r"\(\?[a-z]+\)|[()^$]|\\(?=\.)")
 
 
 def load_user_config(project_path: Path) -> dict:
@@ -23,3 +29,46 @@ def load_user_config(project_path: Path) -> dict:
     with toml_path.open("rb") as f:
         data = tomllib.load(f)
     return data.get("tool", {}).get("cq", {})
+
+
+def load_declared_excludes(project_root: Path) -> list[str]:
+    """Return paths the project excludes from its own linting and formatting.
+
+    Reads ``exclude``/``extend-exclude`` from ``[tool.ruff]`` and
+    ``[tool.ruff.lint]``, and the ``exclude``/``extend-exclude``/``force-exclude``
+    regexes from ``[tool.black]``. Only entries that are plain paths existing
+    under *project_root* are kept, so globs and regex tricks are ignored rather
+    than guessed at. mypy excludes are not used: projects list real modules
+    there for type-checking reasons only.
+
+    Returns:
+        Sorted project-relative POSIX paths, without trailing slashes.
+    """
+    try:
+        with (project_root / "pyproject.toml").open("rb") as f:
+            tool = tomllib.load(f).get("tool", {})
+    except (OSError, tomllib.TOMLDecodeError):
+        return []
+    ruff = tool.get("ruff", {})
+    black = tool.get("black", {})
+    candidates: list[str] = []
+    for table in (ruff, ruff.get("lint", {})):
+        for key in ("exclude", "extend-exclude"):
+            value = table.get(key, [])
+            if isinstance(value, list):
+                candidates += [v for v in value if isinstance(v, str)]
+    for key in ("exclude", "extend-exclude", "force-exclude"):
+        value = black.get(key, "")
+        if isinstance(value, str):
+            lines = (line.split("#", 1)[0] for line in value.splitlines())
+            candidates += (
+                _REGEX_NOISE.sub("", "\n".join(lines)).replace("|", "\n").split()
+            )
+    found = set()
+    for candidate in candidates:
+        rel = candidate.strip().strip("/")
+        if rel in ("", ".") or not _PLAIN_PATH.fullmatch(rel) or ".." in rel:
+            continue
+        if (project_root / rel).exists():
+            found.add(rel)
+    return sorted(found)

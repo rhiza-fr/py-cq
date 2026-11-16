@@ -1,5 +1,7 @@
 [python.compile]
-command = "{python} -m compileall -r 10 -j 8 \"{context_path}\" -x \".*venv|\\.claude\""
+command = "{python} -m compileall -r 10 -j 8 \"{context_path}\" -x \".*venv|\\.claude{exclude}\""
+exclude_format = "|{dotted_path}[\\\\/]"
+use_declared_excludes = true
 parser = "CompileParser"
 order = 1
 warning_threshold = 0.9999
@@ -9,6 +11,7 @@ cache_invariant = "ast"
 [python.ruff]
 command = "{python} -m ruff check --output-format concise --no-cache \"{context_path}\" --extend-exclude .claude{exclude}"
 exclude_format = " --extend-exclude {path}"
+use_declared_excludes = true
 parser = "RuffParser"
 order = 2
 warning_threshold = 0.9999
@@ -17,6 +20,7 @@ error_threshold = 0.9
 [python.ty]
 command = "{python} -m ty check --output-format concise --color never \"{context_path}\" --exclude .claude{exclude}"
 exclude_format = " --exclude {path}"
+use_declared_excludes = true
 parser = "TyParser"
 order = 3
 warning_threshold = 0.9999
@@ -25,9 +29,10 @@ run_in_target_env = true
 extra_deps = ["ty"]
 
 [python.bandit]
-command = "{python} -m bandit -r {scan_targets} -f json -q -s B101 --severity-level medium{exclude}"
+command = "{python} -m bandit -r {scan_targets} -f json -q -s B101 --severity-level medium --exclude \".svn,CVS,.bzr,.hg,.git,__pycache__,.tox,.eggs,*.egg{exclude}\""
 scan_exclude_names = [".venv", ".claude", "tests"]
-exclude_format = " --exclude {abs_native_path}"
+exclude_format = ",{abs_posix_path}"
+use_declared_excludes = true
 parser = "BanditParser"
 order = 4
 warning_threshold = 0.9999
@@ -78,6 +83,7 @@ cache_invariant = "ast"
 command = "{python} -m vulture \"{context_path}\" --min-confidence 60 --exclude \".venv,dist,.*_cache,docs,.git,.claude{exclude}{project_excludes}\""
 exclude_format = ",{path}"
 project_exclude_table = "vulture"
+use_declared_excludes = true
 parser = "VultureParser"
 order = 9
 warning_threshold = 0.9999
@@ -87,6 +93,7 @@ cache_invariant = "ast"
 [python.interrogate]
 command = "{python} -m interrogate \"{context_path}\" -e .claude -e \"{context_path}/tests\" -e \"{context_path}/test\"{exclude} -v --fail-under 0"
 exclude_format = " -e {path}"
+use_declared_excludes = true
 parser = "InterrogateParser"
 order = 10
 warning_threshold = 0.8
@@ -96,21 +103,27 @@ error_threshold = 0.5
 skip_empty_init = true
 
 [python.radon-cc]
-command = "{python} -m radon cc --json --exclude '.claude/**' \"{context_path}\""
+command = "{python} -m radon cc --json --exclude \".claude/**{exclude}\" \"{context_path}\""
+exclude_format = ",*{path},*{path}/*"
+use_declared_excludes = true
 parser = "ComplexityParser"
 order = 11
 warning_threshold = 0.6
 error_threshold = 0.4
 
 [python.radon-mi]
-command = "{python} -m radon mi -s --json --exclude '.claude/**' \"{context_path}\""
+command = "{python} -m radon mi -s --json --exclude \".claude/**{exclude}\" \"{context_path}\""
+exclude_format = ",*{path},*{path}/*"
+use_declared_excludes = true
 parser = "MaintainabilityParser"
 order = 12
 warning_threshold = 0.6
 error_threshold = 0.4
 
 [python.radon-hal]
-command = "{python} -m radon hal -f --json --exclude '.claude/**' \"{context_path}\""
+command = "{python} -m radon hal -f --json --exclude \".claude/**{exclude}\" \"{context_path}\""
+exclude_format = ",*{path},*{path}/*"
+use_declared_excludes = true
 parser = "HalsteadParser"
 order = 13
 warning_threshold = 0.35
@@ -119,6 +132,7 @@ error_threshold = 0.3
 [python.ruff-format]
 command = "{python} -m ruff format --check --output-format concise --no-cache \"{context_path}\" --extend-exclude .claude --config \"include=['*.py','*.pyi','*.ipynb']\"{exclude}"
 exclude_format = " --extend-exclude {path}"
+use_declared_excludes = true
 parser = "RuffFormatParser"
 order = 14
 warning_threshold = 0.9999

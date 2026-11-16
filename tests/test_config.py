@@ -1,7 +1,7 @@
 """Tests for load_user_config and _apply_user_config."""
 
 from py_cq.cli import _apply_user_config
-from py_cq.config import load_user_config
+from py_cq.config import load_declared_excludes, load_user_config
 from py_cq.localtypes import ToolConfig
 
 
@@ -127,3 +127,56 @@ def test_apply_does_not_mutate_base():
     )
     assert "ruff" in base
     assert base["coverage"].warning_threshold == 0.7
+
+
+# --- load_declared_excludes ---
+
+
+def test_declared_excludes_from_ruff_lists(tmp_path):
+    """Plain existing paths from [tool.ruff] lists are kept; globs and missing paths are dropped."""
+    (tmp_path / "sample-files").mkdir()
+    (tmp_path / "gen").mkdir()
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "_version.py").write_text("")
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.ruff]\n"
+        'exclude = ["sample-files/", "*.pyi", "missing"]\n'
+        'extend-exclude = ["pkg/_version.py"]\n'
+        "[tool.ruff.lint]\n"
+        'exclude = ["gen"]\n'
+    )
+    assert load_declared_excludes(tmp_path) == [
+        "gen",
+        "pkg/_version.py",
+        "sample-files",
+    ]
+
+
+def test_declared_excludes_from_black_regex(tmp_path):
+    """Path alternatives in black's verbose exclude regex become plain paths."""
+    (tmp_path / "tests" / "data").mkdir(parents=True)
+    (tmp_path / "profiling").mkdir()
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.black]\n"
+        "extend-exclude = '''\n"
+        "/(\n"
+        "    # specific to Black\n"
+        "    tests/data/\n"
+        "    | profiling/\n"
+        ")\n"
+        "'''\n"
+    )
+    assert load_declared_excludes(tmp_path) == ["profiling", "tests/data"]
+
+
+def test_declared_excludes_ignore_mypy_and_root(tmp_path):
+    """mypy excludes are about type checking only; '.' would exclude everything."""
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.mypy]\nexclude = ["docs"]\n[tool.ruff]\nexclude = [".", "/"]\n'
+    )
+    assert load_declared_excludes(tmp_path) == []
+
+
+def test_declared_excludes_without_pyproject(tmp_path):
+    assert load_declared_excludes(tmp_path) == []

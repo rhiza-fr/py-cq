@@ -30,6 +30,7 @@ from typing import Any, cast
 
 from diskcache import Cache, JSONDisk
 
+from py_cq.config import load_declared_excludes
 from py_cq.context_hash import get_context_hash
 from py_cq.localtypes import RawResult, ToolConfig, ToolResult
 
@@ -101,29 +102,42 @@ def _compute_scan_targets(
     root = Path(context_path).resolve()
     if not root.is_dir():
         return f'"{root}"'
-    excluded = set(scan_exclude_names) | {Path(e).name for e in (user_excludes or [])}
-    targets = [str(p) for p in sorted(root.iterdir()) if p.name not in excluded]
+    excluded = {(root / e).resolve() for e in (user_excludes or [])}
+    targets = [
+        str(p)
+        for p in sorted(root.iterdir())
+        if p.name not in scan_exclude_names and p.resolve() not in excluded
+    ]
     paths = targets if targets else [str(root)]
     return " ".join(f'"{p}"' for p in paths)
 
 
 def _build_exclude_str(
-    exclude_format: str, excludes: list[str], **extra_vars: str
+    exclude_format: str,
+    excludes: list[str],
+    base: Path | None = None,
+    **extra_vars: str,
 ) -> str:
-    """Builds an exclude string from a list of excludes and a format string."""
+    """Builds an exclude string from a list of excludes and a format string.
+
+    Relative excludes resolve against *base* (the directory the tool runs
+    in), falling back to the current directory. ``{dotted_path}`` is the
+    path with ``/`` replaced by ``.``, for regex-based flags that must match
+    both separators.
+    """
 
     if not exclude_format or not excludes:
         return ""
     parts = []
     for exc in excludes:
-        abs_posix_path = Path(exc).resolve().as_posix()
-        abs_native_path = str(Path(exc).resolve())
+        resolved = ((base or Path.cwd()) / exc).resolve()
         # shlex.quote prevents shell injection via exclude paths
         parts.append(
             exclude_format.format(
                 path=shlex.quote(exc),
-                abs_posix_path=shlex.quote(abs_posix_path),
-                abs_native_path=shlex.quote(abs_native_path),
+                abs_posix_path=shlex.quote(resolved.as_posix()),
+                abs_native_path=shlex.quote(str(resolved)),
+                dotted_path=shlex.quote(Path(exc).as_posix().replace("/", ".")),
                 **{k: shlex.quote(v) for k, v in extra_vars.items()},
             )
         )
@@ -309,9 +323,14 @@ def run_tool(
     if not project_dir:
         project_dir = tool_cwd.as_posix()
     input_path_posix = Path(context_path).as_posix().rstrip("/")
+    if tool_config.use_declared_excludes:
+        excludes = list(
+            dict.fromkeys([*(excludes or []), *load_declared_excludes(tool_cwd)])
+        )
     exclude = _build_exclude_str(
         tool_config.exclude_format,
         excludes or [],
+        tool_cwd,
         input_path_posix=input_path_posix,
         abs_context_path_posix=abs_context_path_posix,
     )

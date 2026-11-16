@@ -966,3 +966,65 @@ def test_run_tool_appends_project_tool_excludes(tmp_path):
         cfg.project_exclude_table = ""
         run_tool(cfg, str(tmp_path))
         assert mock_sub.call_args[0][0] == 'scan --exclude ".venv"'
+
+
+# --- declared excludes ---
+
+
+def test_build_exclude_str_resolves_against_base(tmp_path):
+    """Absolute exclude paths resolve against the project root, not cq's cwd."""
+    result = _build_exclude_str(
+        " -x {abs_posix_path} -y {dotted_path}", ["tests/data"], base=tmp_path
+    )
+    assert f" -x {(tmp_path / 'tests' / 'data').resolve().as_posix()}" in result
+    assert " -y tests.data" in result
+
+
+def _run_and_capture(cfg, path, excludes=None):
+    from py_cq.execution_engine import run_tool
+
+    mock_result = MagicMock(stdout="", stderr="", returncode=0)
+    mock_cache = MagicMock()
+    mock_cache.get = MagicMock(return_value=None)
+    with (
+        patch("py_cq.execution_engine._cache", mock_cache),
+        patch(
+            "py_cq.execution_engine.subprocess.run", return_value=mock_result
+        ) as mock_sub,
+    ):
+        run_tool(cfg, str(path), excludes=excludes)
+    return mock_sub.call_args[0][0]
+
+
+def test_run_tool_adds_declared_excludes_only_when_opted_in(tmp_path):
+    """Paths the project excludes from ruff/black reach tools that opt in."""
+    (tmp_path / "fixtures").mkdir()
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "x"\n[tool.ruff]\nexclude = ["fixtures"]\n'
+    )
+    cfg = ToolConfig(
+        name="t",
+        command="tool{exclude}",
+        parser_class=MagicMock,
+        order=1,
+        exclude_format=" --ignore {path}",
+        use_declared_excludes=True,
+    )
+    assert (
+        _run_and_capture(cfg, tmp_path, ["demo"])
+        == "tool --ignore demo --ignore fixtures"
+    )
+    cfg.use_declared_excludes = False
+    assert _run_and_capture(cfg, tmp_path, ["demo"]) == "tool --ignore demo"
+
+
+def test_scan_targets_keep_top_level_dir_named_like_nested_exclude(tmp_path):
+    """Excluding tests/data must not drop an unrelated top-level data/ directory."""
+    from py_cq.execution_engine import _compute_scan_targets
+
+    (tmp_path / "data").mkdir()
+    (tmp_path / "tests" / "data").mkdir(parents=True)
+    (tmp_path / "demo").mkdir()
+    targets = _compute_scan_targets(str(tmp_path), [], ["tests/data", "demo"])
+    assert f'"{tmp_path.resolve() / "data"}"' in targets
+    assert "demo" not in targets

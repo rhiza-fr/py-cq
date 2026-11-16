@@ -48,3 +48,31 @@ def test_load_tool_configs_idempotent():
     for key in r1:
         assert r1[key].command == r2[key].command
         assert r1[key].order == r2[key].order
+
+
+def test_bandit_uses_one_exclude_flag():
+    """bandit's --exclude is single-valued: repeating it keeps only the last path."""
+    tc = tool_registry["bandit"]
+    assert tc.command.count("--exclude") == 1
+    assert "--exclude" not in tc.exclude_format
+
+
+def test_declared_excludes_opt_in():
+    """Static analysers honour project excludes; tests and secret scanning do not."""
+    for name in (
+        "compile",
+        "ruff",
+        "ty",
+        "bandit",
+        "vulture",
+        "interrogate",
+        "radon-cc",
+        "radon-mi",
+        "radon-hal",
+        "ruff-format",
+    ):
+        tc = tool_registry[name]
+        assert tc.use_declared_excludes, name
+        assert "{exclude}" in tc.command and tc.exclude_format, name
+    for name in ("pytest", "coverage", "kingfisher", "uv-audit"):
+        assert not tool_registry[name].use_declared_excludes, name
