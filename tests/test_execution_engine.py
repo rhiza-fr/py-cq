@@ -125,6 +125,51 @@ def test_run_tools_exception_is_logged():
     mock_log.error.assert_called_once()
 
 
+def _lock_writing_run_tool(lock):
+    """Return a run_tool stub that writes *lock*, as ``uv run`` does in a target."""
+
+    def fake_run_tool(config, path, excludes=None, **kwargs):
+        """Write the lockfile and return an empty result."""
+        lock.write_text("generated")
+        return RawResult(tool_name=config.name, stdout="")
+
+    return fake_run_tool
+
+
+@pytest.mark.parametrize("early_exit", [False, True])
+def test_run_tools_removes_uv_lock_it_created(tmp_path, early_exit):
+    """A uv.lock that did not exist before the run is removed afterwards."""
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'x'\n")
+    lock = tmp_path / "uv.lock"
+    cfg = _fake_config()
+    cfg.run_in_target_env = True
+    with (
+        patch("py_cq.execution_engine.shutil.which", return_value="uv"),
+        patch(
+            "py_cq.execution_engine.run_tool", side_effect=_lock_writing_run_tool(lock)
+        ),
+    ):
+        run_tools([cfg], str(tmp_path), early_exit=early_exit)
+    assert not lock.exists()
+
+
+def test_run_tools_keeps_existing_uv_lock(tmp_path):
+    """A uv.lock the project already had is left in place."""
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'x'\n")
+    lock = tmp_path / "uv.lock"
+    lock.write_text("committed")
+    cfg = _fake_config()
+    cfg.run_in_target_env = True
+    with (
+        patch("py_cq.execution_engine.shutil.which", return_value="uv"),
+        patch(
+            "py_cq.execution_engine.run_tool", side_effect=_lock_writing_run_tool(lock)
+        ),
+    ):
+        run_tools([cfg], str(tmp_path))
+    assert lock.exists()
+
+
 def test_run_tools_empty():
     """Test that run_tools returns an empty list when no tools are provided."""
     results = run_tools([], ".")

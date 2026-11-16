@@ -53,6 +53,28 @@ def _find_project_root(path: Path) -> Path | None:
     return None
 
 
+def _lock_cq_may_create(tool_configs: Collection[ToolConfig], path: str) -> Path | None:
+    """Return the target's ``uv.lock`` if a ``uv run`` in this run could create it.
+
+    Tools with ``run_in_target_env`` run through ``uv run --directory``, which
+    locks the target project. Returns ``None`` when the lockfile already exists
+    (it belongs to the project) or no tool runs through uv.
+    """
+    if not any(tc.run_in_target_env for tc in tool_configs) or not shutil.which("uv"):
+        return None
+    root = _find_project_root(Path(path).resolve())
+    if root is None or (root / "uv.lock").exists():
+        return None
+    return root / "uv.lock"
+
+
+def _remove_generated_lock(lock: Path | None) -> None:
+    """Delete a ``uv.lock`` that this run created, so the target is left as found."""
+    if lock is not None and lock.exists():
+        lock.unlink(missing_ok=True)
+        log.debug(f"removed {lock}: created by uv run, not by the project")
+
+
 def _absolutize_detail_paths(tr: ToolResult, project_path: str) -> None:
     """Make relative file keys in ``tr.details`` absolute against *project_path*.
 
@@ -474,6 +496,7 @@ def run_tools(
         >>> results = run_tools(configs, '/path/to/project', parallel=True)"""
     if not tool_configs:
         return []
+    generated_lock = _lock_cq_may_create(tool_configs, path)
     t_start = time.perf_counter()
     t_hash0 = time.perf_counter()
     root = project_root or str(Path(path).resolve())
@@ -553,6 +576,7 @@ def run_tools(
                     )
                 break
         log.info(f"cq run_tools elapsed: {time.perf_counter() - t_start:.2f}s")
+        _remove_generated_lock(generated_lock)
         return [tr for _, tr in sorted(prioritized)]
     configs_by_name = {tc.name: tc for tc in tool_configs}
 
@@ -608,4 +632,5 @@ def run_tools(
                 log.error(f"{tool_config.name} generated an exception: {exc}")
     per_tool = ", ".join(f"{name}={dur:.2f}s" for _, name, dur in sorted(timings))
     log.debug(f"run_tools elapsed: {time.perf_counter() - t_start:.2f}s [{per_tool}]")
+    _remove_generated_lock(generated_lock)
     return [tr for _, tr in sorted(prioritized)]

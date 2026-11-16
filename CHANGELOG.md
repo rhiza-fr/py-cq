@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Static analysers now skip paths the project excludes from its own `ruff` and `black` runs (plain existing paths only; mypy excludes are ignored). Opt-in per tool via `use_declared_excludes`; pytest, coverage, kingfisher and uv-audit do not use them. On black this removes 2,088 dead-code findings in `tests/data` and the radon-mi/bandit timeout on `profiling/`.
+- `bandit` excludes: `--exclude` is single-valued, so only the last path applied, and quoted Windows paths never matched. bandit now gets one comma-separated list including its defaults. Nested excludes no longer drop a top-level directory with the same name, relative excludes resolve against the project root, and radon accepts excludes.
+- `vulture` no longer reports names that frameworks call by convention: asv benchmark methods (`time_*`, `peakmem_*`, `track_*`, `param_names`), pytest test methods without an underscore, `pytestmark` and conftest hooks, unittest `setUp`/`tearDown`, alembic migration hooks and metadata, and Sphinx `conf.py` settings. The project's own `[tool.vulture] ignore_names` are appended, since the CLI flag replaces them.
+- cq no longer leaves a `uv.lock` behind in a target project that had none. Tools that run through `uv run --directory` create one; cq now deletes it after the run, and keeps a lockfile the project already had.
+
 ## [0.4.2] - 2026-11-16
 
 ### Added
