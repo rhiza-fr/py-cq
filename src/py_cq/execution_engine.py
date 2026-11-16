@@ -144,13 +144,13 @@ def _build_exclude_str(
     return "".join(parts)
 
 
-def _project_excludes(project_root: Path, table: str) -> str:
-    """Return ``,pat1,pat2`` from ``[tool.<table>] exclude`` in the project's pyproject.
+def _project_excludes(project_root: Path, table: str, key: str = "exclude") -> str:
+    """Return ``,pat1,pat2`` from ``[tool.<table>] <key>`` in the project's pyproject.
 
-    A tool's CLI exclude flag replaces the exclude list in its own config, so
-    cq appends the project's patterns to its defaults instead. Patterns
-    containing a double quote are dropped; the list is double-quoted in the
-    command template.
+    A tool's CLI flag (``--exclude``, ``--ignore-names``) replaces the list in
+    its own config, so cq appends the project's patterns to its defaults
+    instead. Patterns containing a double quote are dropped; the list is
+    double-quoted in the command template.
     """
     if not table:
         return ""
@@ -159,7 +159,7 @@ def _project_excludes(project_root: Path, table: str) -> str:
             data = tomllib.load(f)
     except (OSError, tomllib.TOMLDecodeError):
         return ""
-    patterns = data.get("tool", {}).get(table, {}).get("exclude", [])
+    patterns = data.get("tool", {}).get(table, {}).get(key, [])
     if not isinstance(patterns, list):
         return ""
     return "".join(f",{p}" for p in patterns if isinstance(p, str) and '"' not in p)
@@ -354,6 +354,9 @@ def run_tool(
         pytest_serial=_PYTEST_SERIAL,
         test_target=test_target,
         project_excludes=_project_excludes(tool_cwd, tool_config.project_exclude_table),
+        project_ignore_names=_project_excludes(
+            tool_cwd, tool_config.project_exclude_table, "ignore_names"
+        ),
     )
     if precomputed_hash is not None:
         context_hash = precomputed_hash
