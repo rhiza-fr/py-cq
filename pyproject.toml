@@ -26,7 +26,7 @@ dependencies = [
     # (0.15 enabled ~60 rules, 0.16 enables 413). cq runs ruff from its own
     # environment, so an unbounded bump silently changes every user's lint score.
     # Raise this deliberately, with a changelog note.
-    "ruff>=0.14.1,<0.17",
+    "ruff>=0.17.4,<0.18",
     "tomlkit>=0.13.0",
     "ty>=0.0.17",
     "typer>=0.16.0",
@@ -41,7 +41,7 @@ Repository = "https://github.com/rhiza-fr/py-cq"
 # Upper-capped for the same reason as ruff: an unbounded backend requirement
 # lets a future breaking uv_build release break the sdist build with no change
 # here. Raise deliberately alongside the uv version this is built with.
-requires = ["uv_build>=0.12.0,<0.13.0"]
+requires = ["uv_build>=0.13.7,<0.14.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
