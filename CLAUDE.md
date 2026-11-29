@@ -69,15 +69,16 @@ uv run pytest
 # Run a single test
 uv run pytest tests/test_common.py::test_score_logistic_variant
 
-# Lint
-uv run ruff check src/
+# Lint and types
+uv run ruff check src tests
+uv run ty check
 ```
 
 ## Architecture
 
 **Pipeline flow:** CLI (`cli.py`) → tool registry → execution engine → parsers → metric aggregator → output
 
-- **`cli.py`**: Typer app with a single `check` command. Output mode selected via `--output`/`-o` enum (`table`, `score`, `json`, `llm`). Runs tools in parallel by default. Reads `[tool.cq]` from the target project's `pyproject.toml` and applies overrides before running.
+- **`cli.py`**: Typer app with `check`, `is-fixed` and `config` commands. Output mode selected via `--output`/`-o` enum (`table`, `score`, `json`, `llm`, `llm-json`, `raw`). Runs tools in parallel by default. Reads `[tool.cq]` from the target project's `pyproject.toml` and applies overrides before running.
 - **`tool_registry.py`**: Loads `src/py_cq/config/config.toml` at import time via `importlib.resources`, dynamically imports parser classes, builds a `dict[str, ToolConfig]` registry.
 - **`config/config.toml`** (at `src/py_cq/config/config.toml`): Declares each analysis tool under a per-language section (`[python.<tool>]`): shell command template (with `{context_path}` placeholder), parser class name, order, warning/error thresholds. Tools are listed and executed in order.
 - **`execution_engine.py`**: Runs shell commands via `subprocess.run`, caches results with `diskcache` using a content-based hash. Parallel execution via `ThreadPoolExecutor`; results are sorted by order before returning.
