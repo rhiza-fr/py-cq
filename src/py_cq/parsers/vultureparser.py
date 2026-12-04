@@ -1,13 +1,14 @@
 """Parses output from vulture dead-code detector into a standardized ToolResult.
 
-Vulture is invoked with ``--min-confidence 60``, producing one text line
+Vulture is invoked with ``--min-confidence 61`` (or the project's
+``[tool.vulture] min_confidence``), producing one text line
 per unused symbol::
 
     src/foo.py:10: unused function 'bar' (60% confidence)
 
 60% is the confidence vulture gives unused functions, classes, methods and
-variables, so anything higher only reports unused imports and unreachable
-code. At that level vulture cannot see dynamic use, so the LLM message for a
+variables, so the default only reports unused imports, unused arguments and
+unreachable code. A project that sets 60 gets the rest. At that level vulture cannot see dynamic use, so the LLM message for a
 finding below 80% says how to keep the symbol instead of deleting it.
 
 Typed fields in a class body (``name: type`` or ``name: type = value``) are
