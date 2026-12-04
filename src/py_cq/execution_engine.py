@@ -166,6 +166,29 @@ def _build_exclude_str(
     return "".join(parts)
 
 
+def _tool_table(project_root: Path, table: str) -> dict:
+    """Return ``[tool.<table>]`` from the project's pyproject, or {} if absent."""
+    if not table:
+        return {}
+    try:
+        with (project_root / "pyproject.toml").open("rb") as f:
+            data = tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError):
+        return {}
+    return data.get("tool", {}).get(table, {})
+
+
+def _project_min_confidence(project_root: Path, table: str) -> int:
+    """Return ``[tool.<table>] min_confidence`` from the project's pyproject, or 61.
+
+    The CLI flag overrides the project's own setting, so cq passes the project's
+    value. The default 61 skips the 60% findings (unused functions, classes,
+    methods, variables, attributes), which are often used dynamically.
+    """
+    value = _tool_table(project_root, table).get("min_confidence", 61)
+    return value if isinstance(value, int) and 0 <= value <= 100 else 61
+
+
 def _project_excludes(project_root: Path, table: str, key: str = "exclude") -> str:
     """Return ``,pat1,pat2`` from ``[tool.<table>] <key>`` in the project's pyproject.
 
@@ -174,14 +197,7 @@ def _project_excludes(project_root: Path, table: str, key: str = "exclude") -> s
     instead. Patterns containing a double quote are dropped; the list is
     double-quoted in the command template.
     """
-    if not table:
-        return ""
-    try:
-        with (project_root / "pyproject.toml").open("rb") as f:
-            data = tomllib.load(f)
-    except (OSError, tomllib.TOMLDecodeError):
-        return ""
-    patterns = data.get("tool", {}).get(table, {}).get(key, [])
+    patterns = _tool_table(project_root, table).get(key, [])
     if not isinstance(patterns, list):
         return ""
     return "".join(f",{p}" for p in patterns if isinstance(p, str) and '"' not in p)
@@ -378,6 +394,9 @@ def run_tool(
         project_excludes=_project_excludes(tool_cwd, tool_config.project_exclude_table),
         project_ignore_names=_project_excludes(
             tool_cwd, tool_config.project_exclude_table, "ignore_names"
+        ),
+        project_min_confidence=_project_min_confidence(
+            tool_cwd, tool_config.project_exclude_table
         ),
     )
     if precomputed_hash is not None:

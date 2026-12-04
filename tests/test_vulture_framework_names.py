@@ -9,7 +9,10 @@ from py_cq.cli import app
 runner = CliRunner()
 
 _FILES = {
-    "pyproject.toml": '[project]\nname = "demo"\nversion = "0.1.0"\n',
+    "pyproject.toml": (
+        '[project]\nname = "demo"\nversion = "0.1.0"\n'
+        "[tool.vulture]\nmin_confidence = 60\n"
+    ),
     "demo/__init__.py": "",
     "demo/core.py": "def never_called():\n    return 1\n",
     # asv benchmark suite: methods and attributes discovered by asv
@@ -96,7 +99,7 @@ def test_project_ignore_names_still_apply(tmp_path):
     files = {
         "pyproject.toml": (
             '[project]\nname = "demo"\nversion = "0.1.0"\n'
-            '[tool.vulture]\nignore_names = ["plugin_*"]\n'
+            '[tool.vulture]\nignore_names = ["plugin_*"]\nmin_confidence = 60\n'
         ),
         "demo/__init__.py": "",
         "demo/core.py": (
@@ -104,3 +107,14 @@ def test_project_ignore_names_still_apply(tmp_path):
         ),
     }
     assert _reported(tmp_path, files) == [("demo/core.py", "never_called")]
+
+
+def test_default_min_confidence_skips_60_percent(tmp_path):
+    """By default only findings above 60% (here the unused import) are reported."""
+    files = {
+        "pyproject.toml": '[project]\nname = "demo"\nversion = "0.1.0"\n',
+        "demo/__init__.py": "",
+        "demo/core.py": "import os\n\ndef never_called():\n    return 1\n",
+    }
+    assert _reported(tmp_path, files) == [("demo/core.py", "os")]
+    # _FILES sets min_confidence = 60, which reports never_called too.

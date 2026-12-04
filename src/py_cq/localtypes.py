@@ -63,7 +63,7 @@ class ToolConfig:
     skip_if: str = ""  # Tool name; if that tool's score is below its error_threshold, skip this tool
     cache_invariant: str = ""  # "ast": key the cache on the docstring-stripped AST, ignoring docstrings/comments/format
     project_exclude_table: str = (
-        ""  # [tool.<name>] whose `exclude` list fills {project_excludes}
+        ""  # [tool.<name>] that fills {project_excludes}, {project_ignore_names}, ...
     )
     use_declared_excludes: bool = (
         False  # Also exclude paths the project excludes from ruff/black

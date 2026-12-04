@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- `vulture` now honours the project's `[tool.vulture] min_confidence`. cq passed `--min-confidence 60` on the command line, which overrides the project's setting, so changing it had no effect.
+
+### Changed
+
+- **`vulture` now runs at `--min-confidence 61` by default.** At 60 it reported every function, class, method and variable it could not see referenced by name, so hook overrides, plugin entry points and fixtures were false positives. The default now reports unused imports, unused arguments and unreachable code. Set `min_confidence = 60` under `[tool.vulture]` to get the old behaviour.
 - Static analysers now skip paths the project excludes from its own `ruff` and `black` runs (plain existing paths only; mypy excludes are ignored). Opt-in per tool via `use_declared_excludes`; pytest, coverage, kingfisher and uv-audit do not use them. On black this removes 2,088 dead-code findings in `tests/data` and the radon-mi/bandit timeout on `profiling/`.
 - `bandit` excludes: `--exclude` is single-valued, so only the last path applied, and quoted Windows paths never matched. bandit now gets one comma-separated list including its defaults. Nested excludes no longer drop a top-level directory with the same name, relative excludes resolve against the project root, and radon accepts excludes.
 - `vulture` no longer reports names that frameworks call by convention: asv benchmark methods (`time_*`, `peakmem_*`, `track_*`, `param_names`), pytest test methods without an underscore, `pytestmark` and conftest hooks, unittest `setUp`/`tearDown`, alembic migration hooks and metadata, and Sphinx `conf.py` settings. The project's own `[tool.vulture] ignore_names` are appended, since the CLI flag replaces them.

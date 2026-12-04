@@ -127,7 +127,7 @@ Tool output is cached with diskcache, so re-runs on unchanged files are fast. Th
 
 `uv audit` checks the versions pinned in `uv.lock` against the OSV advisory database. It needs `uv` on the `PATH`, a `uv.lock` and network access; when any is missing the tool is skipped with a warning instead of failing. Only advisories that have a fix version are reported, since those are the ones an upgrade resolves. Results are cached like every other tool, so an advisory published after a run shows up when the project changes or the cache entry expires.
 
-`vulture` runs at `--min-confidence 60`, the level at which it reports unused functions, classes, methods and variables. It cannot see dynamic use, so common framework decorators (`@app.command`, `@app.route`, `@pytest.fixture`, validators and similar) are ignored. For anything else that is used but never referenced by name, such as public API, add it to `ignore_names` under `[tool.vulture]` in your `pyproject.toml`.
+`vulture` runs at `--min-confidence 61`, which reports unused imports, unused arguments and unreachable code. Set `min_confidence = 60` under `[tool.vulture]` in your `pyproject.toml` to also report unused functions, classes, methods and variables; vulture gives those 60% because it cannot be sure, so expect false positives. It cannot see dynamic use, so common framework decorators (`@app.command`, `@app.route`, `@pytest.fixture`, validators and similar) are ignored. For anything else that is used but never referenced by name, such as public API, add it to `ignore_names` under `[tool.vulture]` in your `pyproject.toml`.
 
 ## Configuration
 

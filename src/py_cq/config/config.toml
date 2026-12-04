@@ -80,7 +80,7 @@ skip_if = "pytest"
 cache_invariant = "ast"
 
 [python.vulture]
-command = "{python} -m vulture \"{context_path}\" --min-confidence 60 --exclude \".venv,dist,.*_cache,docs,.git,.claude,*/conf.py{exclude}{project_excludes}\" --ignore-names \"time_*,timeraw_*,mem_*,peakmem_*,track_*,param_names,test[A-Z0-9]*,pytestmark,pytest_*,setUp,tearDown,setUpClass,tearDownClass,setUpModule,tearDownModule,asyncSetUp,asyncTearDown,upgrade,downgrade,revision,down_revision,branch_labels,depends_on{project_ignore_names}\""
+command = "{python} -m vulture \"{context_path}\" --min-confidence {project_min_confidence} --exclude \".venv,dist,.*_cache,docs,.git,.claude,*/conf.py{exclude}{project_excludes}\" --ignore-names \"time_*,timeraw_*,mem_*,peakmem_*,track_*,param_names,test[A-Z0-9]*,pytestmark,pytest_*,setUp,tearDown,setUpClass,tearDownClass,setUpModule,tearDownModule,asyncSetUp,asyncTearDown,upgrade,downgrade,revision,down_revision,branch_labels,depends_on{project_ignore_names}\""
 # Excludes Sphinx conf.py; ignores names that asv, pytest, unittest and alembic call by convention.
 exclude_format = ",{path}"
 project_exclude_table = "vulture"
