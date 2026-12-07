@@ -30,3 +30,9 @@ def _isolated_cache(tmp_path_factory):
         patch("py_cq.api._cache", isolated),
     ):
         yield isolated
+
+
+@pytest.fixture(autouse=True)
+def _clear_cache(_isolated_cache):
+    """Start each test with an empty cache, so cached parse results don't leak between tests."""
+    _isolated_cache.clear()
