@@ -12,6 +12,9 @@ All functions are designed for reuse in data-processing pipelines
 where tool invocations may be expensive and should be avoided
 when a cached result already exists."""
 
+import functools
+import hashlib
+import json
 import logging
 import os
 import shlex
@@ -465,6 +468,60 @@ def run_tool(
     return raw_result
 
 
+@functools.cache
+def _cq_code_digest() -> str:
+    """Return an md5 of cq's own source, so a parser change invalidates parsed results."""
+    h = hashlib.md5()  # nosec
+    for f in sorted(Path(__file__).parent.rglob("*.py")):
+        h.update(f.read_bytes())
+    return h.hexdigest()
+
+
+def _parse_cached(
+    tool_config: ToolConfig, raw_result: RawResult, context_hash: str, project_tag: str
+) -> ToolResult:
+    """Parse *raw_result*, reusing a cached ``ToolResult`` when nothing it depends on changed.
+
+    Some parsers read the target's sources (coverage, interrogate, vulture), so
+    the key includes the size+mtime *context_hash* as well as the raw output,
+    the parser config and cq's own code.
+    """
+    parser = tool_config.parser_class(tool_config.parser_config)
+    key_src = json.dumps(
+        [
+            raw_result.to_dict(),
+            tool_config.parser_config,
+            str(tool_config.parser_class),
+            _cq_code_digest(),
+            context_hash,
+        ],
+        sort_keys=True,
+        default=str,
+    )
+    cache_key = f"parsed|{hashlib.md5(key_src.encode()).hexdigest()}"  # nosec
+    cached = _cache.get(cache_key)
+    if cached is not None:
+        return ToolResult(
+            metrics=cached["metrics"],
+            details=cached["details"],
+            raw=raw_result,
+            project_path=cached["project_path"],
+        )
+    tr = parser.parse(raw_result)
+    if type(tr) is ToolResult:
+        _cache.set(
+            cache_key,
+            {
+                "metrics": tr.metrics,
+                "details": tr.details,
+                "project_path": tr.project_path,
+            },
+            expire=5 * 24 * 60 * 60,
+            tag=project_tag,
+        )
+    return tr
+
+
 def run_tools(
     tool_configs: Collection[ToolConfig],
     path: str,
@@ -533,7 +590,14 @@ def run_tools(
     norm_hash = shared_hash
     if any(tc.cache_invariant == "ast" for tc in tool_configs):
         t_norm0 = time.perf_counter()
-        norm_hash = get_context_hash(root, normalize=True)
+        # Per-root index of each file's (size, mtime, digest): only files
+        # changed since the last run are re-parsed.
+        index_key = f"norm_index|{root}"
+        index = cast(dict, _cache.get(index_key) or {})
+        before = dict(index)
+        norm_hash = get_context_hash(root, normalize=True, index=index)
+        if index != before:
+            _cache.set(index_key, index, expire=5 * 24 * 60 * 60, tag=root)
         log.debug(
             f"context_hash(ast): {(time.perf_counter() - t_norm0) * 1000:.1f}ms {norm_hash}"
         )
@@ -556,7 +620,7 @@ def run_tools(
             project_tag=root,
             **extra,
         )
-        tr = tool_config.parser_class(tool_config.parser_config).parse(raw_result)
+        tr = _parse_cached(tool_config, raw_result, shared_hash, root)
         _absolutize_detail_paths(tr, raw_result.project_path)
         tr.duration_s = time.perf_counter() - t0
         return tool_config.order, tr
