@@ -130,3 +130,32 @@ def test_normalize_falls_back_on_syntax_error(tmp_path):
     assert isinstance(h1, str) and len(h1) == 32
     f.write_text("def f(::\n")  # different bytes, still broken
     assert get_context_hash(str(tmp_path), normalize=True) != h1
+
+
+def test_normalize_index_reuses_unchanged_digests(tmp_path, monkeypatch):
+    """With an index, unchanged files skip the parse; changed and deleted files update it."""
+    import py_cq.context_hash as ch
+
+    a = tmp_path / "a.py"
+    b = tmp_path / "b.py"
+    a.write_text("x = 1\n")
+    b.write_text("y = 2\n")
+    index: dict = {}
+    h1 = get_context_hash(str(tmp_path), normalize=True, index=index)
+    assert h1 == get_context_hash(str(tmp_path), normalize=True)
+    assert set(index) == {str(a), str(b)}
+
+    parsed = []
+    real = ch.get_source
+    monkeypatch.setattr(ch, "get_source", lambda p: parsed.append(p) or real(p))
+    assert get_context_hash(str(tmp_path), normalize=True, index=index) == h1
+    assert parsed == []
+
+    b.write_text("y = 3\n")
+    st = b.stat()
+    os.utime(b, (st.st_mtime + 100, st.st_mtime + 100))
+    a.unlink()
+    h2 = get_context_hash(str(tmp_path), normalize=True, index=index)
+    assert parsed == [str(b)]
+    assert set(index) == {str(b)}
+    assert h2 == get_context_hash(str(tmp_path), normalize=True)

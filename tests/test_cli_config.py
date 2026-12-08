@@ -190,7 +190,8 @@ def test_config_no_pyproject(tmp_path):
     """Test config command when no pyproject file exists."""
     result = runner.invoke(app, ["config", "--path", str(tmp_path)])
     assert result.exit_code == 0
-    assert "not found" in result.output
+    # Rich wraps at 80 columns, so a long tmp path can split the message.
+    assert "not found" in " ".join(result.output.split())
 
 
 def test_config_no_cq_section(tmp_path):

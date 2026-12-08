@@ -56,7 +56,7 @@ norecursedirs = [".venv", "dist"]
 markers = [
     "slow: tests that have real side effects (e.g. clearing disk cache)",
 ]
-addopts = "-m 'not slow'"
+addopts = "-m 'not slow' -n auto"
 
 [[tool.ty.overrides]]
 include = ["demo/**"]
@@ -72,4 +72,5 @@ ignore_names = ["check", "check_llm_json", "PHASE", "COL_*"]
 [dependency-groups]
 dev = [
     "hypothesis>=6.151.10",
+    "pytest-xdist>=3.8.0",
 ]
