@@ -76,3 +76,11 @@ def test_declared_excludes_opt_in():
         assert "{exclude}" in tc.command and tc.exclude_format, name
     for name in ("pytest", "coverage", "kingfisher", "uv-audit"):
         assert not tool_registry[name].use_declared_excludes, name
+
+
+def test_pytest_and_coverage_share_one_run():
+    """Identical commands and deps let run_tool run the test suite once for both tools."""
+    pytest_cfg, coverage_cfg = tool_registry["pytest"], tool_registry["coverage"]
+    assert pytest_cfg.command == coverage_cfg.command
+    assert pytest_cfg.extra_deps == coverage_cfg.extra_deps
+    assert pytest_cfg.cache_invariant == coverage_cfg.cache_invariant

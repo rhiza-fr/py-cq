@@ -9,6 +9,34 @@ _PLAIN_PATH = re.compile(r"[\w.\-/]+")
 # Regex syntax around the path alternatives in black's exclude settings.
 _REGEX_NOISE = re.compile(r"\(\?[a-z]+\)|[()^$]|\\(?=\.)")
 
+# Parsed pyproject.toml per path, with the (size, mtime) it was parsed at.
+_pyproject_cache: dict[Path, tuple[tuple[int, int], dict]] = {}
+
+
+def load_pyproject(project_root: Path) -> dict:
+    """Return the parsed pyproject.toml in *project_root*, or {} if missing or invalid.
+
+    Every tool reads it several times per run, so each version of the file is
+    parsed once: the cache is keyed on size and mtime. Callers must not mutate
+    the result.
+    """
+    path = project_root / "pyproject.toml"
+    try:
+        st = path.stat()
+    except OSError:
+        return {}
+    sig = (st.st_size, st.st_mtime_ns)
+    hit = _pyproject_cache.get(path)
+    if hit is not None and hit[0] == sig:
+        return hit[1]
+    try:
+        with path.open("rb") as f:
+            data = tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError):
+        data = {}
+    _pyproject_cache[path] = (sig, data)
+    return data
+
 
 def load_user_config(project_path: Path) -> dict:
     """Read [tool.cq] from pyproject.toml at project_path, if present.
@@ -44,11 +72,7 @@ def load_declared_excludes(project_root: Path) -> list[str]:
     Returns:
         Sorted project-relative POSIX paths, without trailing slashes.
     """
-    try:
-        with (project_root / "pyproject.toml").open("rb") as f:
-            tool = tomllib.load(f).get("tool", {})
-    except (OSError, tomllib.TOMLDecodeError):
-        return []
+    tool = load_pyproject(project_root).get("tool", {})
     ruff = tool.get("ruff", {})
     black = tool.get("black", {})
     candidates: list[str] = []

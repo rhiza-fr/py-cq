@@ -78,6 +78,10 @@ def _extract_collection_error(stdout: str) -> dict | None:
     return None
 
 
+_STATUS = r"(PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)"
+_TEST_LINE_RE = _re.compile(rf"(\S+\.py)::(.+?) {_STATUS}\b")
+_XDIST_LINE_RE = _re.compile(rf"\[gw\d+\] \[\s*\d+%\] {_STATUS} (\S+\.py)::(.+?)\s*$")
+
 _ELIDE_HEAD = 240
 _ELIDE_TAIL = 120
 
@@ -186,20 +190,20 @@ class PytestParser(AbstractParser):
             for line in lines:
                 # tests/test_common.py::test_name[param] PASSED    [ 8%]
                 # tests/test_common.py::TestClass::test_name FAILED  [ 9%]
-                tests_match = _re.search(
-                    r"(\S+\.py)::(.+?) (PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)\b",
-                    line,
-                )
-                if tests_match:
-                    test_file = tests_match.group(1)
-                    test_name = tests_match.group(2).strip()
-                    test_status = tests_match.group(3)
-                    tests_found.setdefault(test_file, {})[test_name] = test_status
-                    if test_status in ("SKIPPED", "XFAIL"):
-                        continue
-                    num_tests += 1
-                    if test_status in ("PASSED", "XPASS"):
-                        passed_tests += 1
+                # [gw0] [  5%] PASSED tests/test_common.py::test_name  (xdist)
+                if m := _TEST_LINE_RE.search(line):
+                    test_file, test_name, test_status = m.groups()
+                elif m := _XDIST_LINE_RE.match(line):
+                    test_status, test_file, test_name = m.groups()
+                else:
+                    continue
+                test_name = test_name.strip()
+                tests_found.setdefault(test_file, {})[test_name] = test_status
+                if test_status in ("SKIPPED", "XFAIL"):
+                    continue
+                num_tests += 1
+                if test_status in ("PASSED", "XPASS"):
+                    passed_tests += 1
             if num_tests == 0:
                 # No individual test lines found (e.g. non-verbose output);
                 # fall back to parsing the pytest summary line.

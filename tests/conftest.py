@@ -4,8 +4,16 @@ from unittest.mock import patch
 
 import pytest
 from diskcache import Cache, JSONDisk
+from hypothesis import settings
 
+from py_cq.execution_engine import _uv_path
 from py_cq.localtypes import RawResult
+
+# Tests run in parallel (pytest-xdist), so CPU contention can push a single
+# example past Hypothesis's default 200 ms deadline. Timing is not what these
+# property tests check.
+settings.register_profile("default", deadline=None)
+settings.load_profile("default")
 
 
 def raw(stdout="", return_code=0):
@@ -36,3 +44,5 @@ def _isolated_cache(tmp_path_factory):
 def _clear_cache(_isolated_cache):
     """Start each test with an empty cache, so cached parse results don't leak between tests."""
     _isolated_cache.clear()
+    # Tests patch shutil.which, so the cached uv lookup must not carry over.
+    _uv_path.cache_clear()

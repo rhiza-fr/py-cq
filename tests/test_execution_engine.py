@@ -1073,3 +1073,61 @@ def test_scan_targets_keep_top_level_dir_named_like_nested_exclude(tmp_path):
     targets = _compute_scan_targets(str(tmp_path), [], ["tests/data", "demo"])
     assert f'"{tmp_path.resolve() / "data"}"' in targets
     assert "demo" not in targets
+
+
+def test_run_tools_runs_a_shared_command_once():
+    """Tools with the same command (pytest and coverage) share one run."""
+    import threading
+    import time
+
+    from py_cq import execution_engine
+
+    calls = []
+
+    def fake_run(command, env, cancel_event, cwd):
+        calls.append(command)
+        time.sleep(0.2)  # long enough for both tools to be waiting at once
+        return "out", "", 0, False
+
+    a, b = _fake_config("a", 1), _fake_config("b", 2)
+    started = threading.Barrier(2)
+    real_run_tool = execution_engine.run_tool
+
+    def run_tool_together(*args, **kwargs):
+        started.wait()
+        return real_run_tool(*args, **kwargs)
+
+    with (
+        patch("py_cq.execution_engine._run_command", side_effect=fake_run),
+        patch("py_cq.execution_engine.run_tool", side_effect=run_tool_together),
+    ):
+        results = run_tools([a, b], ".")
+    assert calls == ["echo hi"]
+    assert [tr.raw.tool_name for tr in results] == ["a", "b"]
+    assert [tr.raw.stdout for tr in results] == ["out", "out"]
+
+
+def test_run_tool_removes_per_process_coverage_files(tmp_path):
+    """Worker data files next to COVERAGE_FILE are removed even when no report combined them."""
+    from pathlib import Path
+
+    from py_cq.execution_engine import run_tool
+
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'p'\n")
+    make_worker_file = (
+        f'"{sys.executable}" -c "import os; '
+        "open(os.environ['COVERAGE_FILE'] + '.host.pid1.X', 'w').close(); "
+        "print(os.environ['COVERAGE_FILE'])\""
+    )
+    cfg = ToolConfig(
+        name="cov",
+        command=make_worker_file,
+        parser_class=MagicMock,
+        order=1,
+        warning_threshold=0.7,
+        error_threshold=0.5,
+    )
+    with _no_cache():
+        result = run_tool(cfg, str(tmp_path))
+    data_file = Path(result.stdout.strip())
+    assert not list(data_file.parent.glob(f"{data_file.name}*"))
