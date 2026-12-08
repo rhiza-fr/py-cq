@@ -24,7 +24,7 @@ jobs:
     env:
       UV_PYTHON: ${{ matrix.python-version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: uv sync --frozen --all-extras
       - run: uv run --frozen pytest
 
@@ -34,7 +34,7 @@ jobs:
     env:
       UV_PYTHON: '3.12'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Lockfile matches pyproject.toml
         run: uv lock --check
       - run: uv sync --frozen --all-extras
@@ -48,7 +48,7 @@ jobs:
     env:
       UV_PYTHON: '3.12'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install kingfisher
         run: |
@@ -96,7 +96,7 @@ jobs:
     env:
       UV_PYTHON: '3.12'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Passes on this repo
         uses: ./
@@ -127,7 +127,7 @@ jobs:
     env:
       UV_PYTHON: '3.14'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: uv lock --upgrade
       - run: uv sync --all-extras
       - run: uv run pytest
