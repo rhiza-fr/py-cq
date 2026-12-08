@@ -25,7 +25,6 @@ import sys
 import tempfile
 import threading
 import time
-import tomllib
 from collections.abc import Collection
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -33,7 +32,7 @@ from typing import Any, cast
 
 from diskcache import Cache, JSONDisk
 
-from py_cq.config import load_declared_excludes
+from py_cq.config import load_declared_excludes, load_pyproject
 from py_cq.context_hash import get_context_hash
 from py_cq.localtypes import RawResult, ToolConfig, ToolResult
 
@@ -56,6 +55,12 @@ def _run_lock(cache_key: str) -> threading.Lock:
         return _run_locks.setdefault(cache_key, threading.Lock())
 
 
+@functools.cache
+def _uv_path() -> str | None:
+    """Return the uv executable, or None. ``shutil.which`` takes ~12 ms on Windows."""
+    return shutil.which("uv")
+
+
 def _find_project_root(path: Path) -> Path | None:
     """Walk up from path to find the nearest directory containing pyproject.toml."""
     for parent in [path] + list(path.parents):
@@ -72,7 +77,7 @@ def _lock_cq_may_create(tool_configs: Collection[ToolConfig], path: str) -> Path
     locks the target project. Returns ``None`` when the lockfile already exists
     (it belongs to the project) or no tool runs through uv.
     """
-    if not any(tc.run_in_target_env for tc in tool_configs) or not shutil.which("uv"):
+    if not any(tc.run_in_target_env for tc in tool_configs) or not _uv_path():
         return None
     root = _find_project_root(Path(path).resolve())
     if root is None or (root / "uv.lock").exists():
@@ -182,12 +187,7 @@ def _tool_table(project_root: Path, table: str) -> dict:
     """Return ``[tool.<table>]`` from the project's pyproject, or {} if absent."""
     if not table:
         return {}
-    try:
-        with (project_root / "pyproject.toml").open("rb") as f:
-            data = tomllib.load(f)
-    except (OSError, tomllib.TOMLDecodeError):
-        return {}
-    return data.get("tool", {}).get(table, {})
+    return load_pyproject(project_root).get("tool", {}).get(table, {})
 
 
 def _project_min_confidence(project_root: Path, table: str) -> int:
@@ -334,7 +334,7 @@ def run_tool(
     run_env = None
     project_dir = ""
     if tool_config.run_in_target_env:
-        uv = shutil.which("uv")
+        uv = _uv_path()
         if uv:
             resolved = Path(context_path).resolve()
             if resolved.is_dir():
