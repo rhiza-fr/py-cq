@@ -456,3 +456,17 @@ def test_extract_failure_elides_middle_of_long_lines():
     assert "AssertionError: assert 'WORKSPACE' in '" in text
     assert "= <Result okay>.output" in text
     assert "chars elided" in text
+
+
+def test_pytest_parse_xdist_verbose_lines():
+    """xdist prints the status before the test id; the summary line must not add a test."""
+    stdout = (
+        "[gw0] [ 50%] PASSED tests/test_foo.py::test_one \n"
+        "[gw1] [100%] FAILED tests/test_foo.py::test_two[a b] \n"
+        "FAILED tests/test_foo.py::test_two[a b] - assert 1 == 2\n"
+    )
+    tr = PytestParser().parse(raw(stdout, return_code=1))
+    assert tr.metrics["tests"] == 0.5
+    assert tr.details == {
+        "tests/test_foo.py": {"test_one": "PASSED", "test_two[a b]": "FAILED"}
+    }

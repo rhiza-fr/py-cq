@@ -4,8 +4,15 @@ from unittest.mock import patch
 
 import pytest
 from diskcache import Cache, JSONDisk
+from hypothesis import settings
 
 from py_cq.localtypes import RawResult
+
+# Tests run in parallel (pytest-xdist), so CPU contention can push a single
+# example past Hypothesis's default 200 ms deadline. Timing is not what these
+# property tests check.
+settings.register_profile("default", deadline=None)
+settings.load_profile("default")
 
 
 def raw(stdout="", return_code=0):
