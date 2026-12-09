@@ -9,12 +9,20 @@ resolves. The same vulnerability is often listed once per advisory database
 dropped. The count becomes a logistic-variant score stored under the
 ``dependencies`` metric key.
 
+When ``uv.lock`` forks a package by environment (for example an old release
+pinned for older Pythons because the fixed release dropped them), the issue
+records the markers of the vulnerable pin and of the other pins, so the LLM
+message can point at ``requires-python`` instead of an upgrade that cannot
+work.
+
 When no report can be read (``uv`` missing, no ``pyproject.toml`` or
 ``uv.lock``, no network) the tool reports no metric instead of a failing one.
 """
 
 import json
 import logging
+import tomllib
+from pathlib import Path
 
 from py_cq.localtypes import AbstractParser, RawResult, ToolResult
 from py_cq.parsers.common import extract_first_issue, score_logistic_variant
@@ -40,6 +48,7 @@ class UvAuditParser(AbstractParser):
             )
             return ToolResult(raw=raw_result)
 
+        forks = _lock_forks(raw_result.project_path)
         seen: set[tuple[str, str]] = set()
         issues: list[dict] = []
         for vuln in vulnerabilities:
@@ -52,16 +61,20 @@ class UvAuditParser(AbstractParser):
             if any((package, i) in seen for i in ids):
                 continue
             seen.update((package, i) for i in ids)
-            issues.append(
-                {
-                    "code": vuln.get("id", ""),
-                    "package": package,
-                    "version": dependency.get("version", ""),
-                    "fix_versions": fix_versions,
-                    "message": vuln.get("summary") or "",
-                    "link": vuln.get("link") or "",
-                }
-            )
+            version = dependency.get("version", "")
+            issue = {
+                "code": vuln.get("id", ""),
+                "package": package,
+                "version": version,
+                "fix_versions": fix_versions,
+                "message": vuln.get("summary") or "",
+                "link": vuln.get("link") or "",
+            }
+            pins = forks.get(package, {})
+            if version in pins:
+                issue["markers"] = pins[version]
+                issue["other_pins"] = {v: m for v, m in pins.items() if v != version}
+            issues.append(issue)
 
         score = score_logistic_variant(len(issues), scale_factor=5)
         details = {_LOCKFILE: issues} if issues else {}
@@ -82,7 +95,52 @@ class UvAuditParser(AbstractParser):
         message = (
             f"{file} - {issue.get('code', '')}: **{package} {issue.get('version', '')}** "
             f"has a known vulnerability: {issue.get('message', '')}\n\n"
-            f"Fixed in {fixed}. Upgrade with `uv lock --upgrade-package {package}`."
+            f"Fixed in {fixed}. "
         )
+        markers = issue.get("markers")
+        if markers:
+            others = "; ".join(
+                f"{package} {v} for {_join(m)}"
+                for v, m in issue.get("other_pins", {}).items()
+            )
+            message += (
+                f"{file} pins {package} {issue.get('version', '')} only for "
+                f"{_join(markers)}; it also pins {others}. "
+                f"`uv lock --upgrade-package {package}` cannot remove this pin: "
+                "no newer release resolves for those environments. "
+            )
+            if "python" in _join(markers):
+                message += (
+                    "Raise `requires-python` in pyproject.toml to exclude them, "
+                    "then run `uv lock`."
+                )
+            else:
+                message += "Stop supporting those environments, then run `uv lock`."
+        else:
+            message += f"Upgrade with `uv lock --upgrade-package {package}`."
         link = issue.get("link")
         return f"{message}\n\n{link}" if link else message
+
+
+def _join(markers: list[str]) -> str:
+    """Formats lock markers as one inline-code alternative list."""
+    return " or ".join(f"`{m}`" for m in markers)
+
+
+def _lock_forks(project_path: str) -> dict[str, dict[str, list[str]]]:
+    """Maps each package ``uv.lock`` pins at several versions to {version: markers}.
+
+    Returns an empty dict when the lockfile is missing or unreadable.
+    """
+    try:
+        lock = tomllib.loads(
+            (Path(project_path or ".") / _LOCKFILE).read_text(encoding="utf-8")
+        )
+    except (OSError, tomllib.TOMLDecodeError):
+        return {}
+    pins: dict[str, dict[str, list[str]]] = {}
+    for pkg in lock.get("package", []):
+        markers = pkg.get("resolution-markers")
+        if markers:
+            pins.setdefault(pkg["name"], {})[pkg["version"]] = list(markers)
+    return {name: v for name, v in pins.items() if len(v) > 1}

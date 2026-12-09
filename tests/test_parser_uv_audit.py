@@ -108,6 +108,57 @@ def test_uv_audit_format_llm_with_issue():
     assert "https://example.test/GHSA-1" in msg
 
 
+_FORKED_LOCK = """
+version = 1
+
+[[package]]
+name = "foo"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version < '3.11'",
+]
+
+[[package]]
+name = "foo"
+version = "3.0.0"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.11'",
+]
+"""
+
+
+def test_uv_audit_format_llm_forked_lock(tmp_path):
+    """A pin kept only for old Pythons points at requires-python, not an upgrade."""
+    (tmp_path / "uv.lock").write_text(_FORKED_LOCK, encoding="utf-8")
+    result = RawResult(
+        stdout=_report(_vuln("foo", "GHSA-1")),
+        return_code=1,
+        project_path=tmp_path.as_posix(),
+    )
+    tr = UvAuditParser().parse(result)
+    assert tr.details["uv.lock"][0]["markers"] == ["python_full_version < '3.11'"]
+    msg = UvAuditParser().format_llm_message(tr)
+    assert "only for `python_full_version < '3.11'`" in msg
+    assert "foo 3.0.0 for `python_full_version >= '3.11'`" in msg
+    assert "requires-python" in msg
+    assert "cannot remove this pin" in msg
+
+
+def test_uv_audit_format_llm_unforked_lock_suggests_upgrade(tmp_path):
+    """A package pinned once keeps the plain upgrade advice."""
+    (tmp_path / "uv.lock").write_text(_FORKED_LOCK, encoding="utf-8")
+    result = RawResult(
+        stdout=_report(_vuln("bar", "GHSA-2")),
+        return_code=1,
+        project_path=tmp_path.as_posix(),
+    )
+    msg = UvAuditParser().format_llm_message(UvAuditParser().parse(result))
+    assert "uv lock --upgrade-package bar" in msg
+    assert "requires-python" not in msg
+
+
 def test_uv_audit_format_llm_no_details():
     tr = ToolResult(metrics={"dependencies": 0.5}, details={}, raw=RawResult())
     assert "no details" in UvAuditParser().format_llm_message(tr).lower()
