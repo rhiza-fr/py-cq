@@ -102,6 +102,8 @@ class ComplexityParser(AbstractParser):
             if not isinstance(funcs, dict):
                 continue
             for func_name, data in funcs.items():
+                if data.get("rank") == "A":
+                    continue  # lowest rank: never "too high"
                 score = data.get("simplicity", 1.0)
                 if score < worst_score:
                     worst_score = score

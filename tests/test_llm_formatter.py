@@ -20,8 +20,10 @@ from py_cq.localtypes import (
     ToolResult,
 )
 from py_cq.parsers.compileparser import CompileParser
+from py_cq.parsers.complexityparser import ComplexityParser
 from py_cq.parsers.halsteadparser import HalsteadParser
 from py_cq.parsers.interrogateparser import InterrogateParser
+from py_cq.parsers.maintainabilityparser import MaintainabilityParser
 from py_cq.parsers.pytestparser import PytestParser
 from py_cq.parsers.ruffparser import RuffParser
 from py_cq.parsers.typarser import TyParser
@@ -773,3 +775,67 @@ def test_format_for_llm_json_no_issues():
     assert result["id"] is None
     assert result["file"] is None
     assert "No issues found" in result["message"]
+
+
+# --- worst entry across files (dict details) ---
+
+
+def _pick(tool: str, parser_class, metrics: dict, details: dict) -> str:
+    cfg = ToolConfig(
+        name=tool,
+        command="",
+        parser_class=parser_class,
+        order=1,
+        warning_threshold=0.97,
+        error_threshold=0.4,
+    )
+    tr = ToolResult(metrics=metrics, details=details, raw=RawResult(tool_name=tool))
+    return format_for_llm({tool: cfg}, make_combined([tr]))
+
+
+def test_radon_cc_reports_worst_function_not_first_file():
+    """The rank D function in the second file wins over rank A helpers in the first."""
+    msg = _pick(
+        "radon-cc",
+        ComplexityParser,
+        {"simplicity": 0.9},
+        {
+            "src/bench/mathx.py": {
+                "mean": {"simplicity": 0.9989, "rank": "A"},
+                "clamp": {"simplicity": 0.9989, "rank": "A"},
+            },
+            "src/bench/pricing.py": {"price": {"simplicity": 0.63, "rank": "D"}},
+        },
+    )
+    assert "src/bench/pricing.py::price" in msg
+    assert "rank **D**" in msg
+    assert "mean" not in msg
+
+
+def test_radon_mi_reports_worst_file_not_first():
+    msg = _pick(
+        "radon-mi",
+        MaintainabilityParser,
+        {"maintainability": 0.5},
+        {
+            "src/good.py": {"mi": 0.95, "rank": "A"},
+            "src/bad.py": {"mi": 0.2, "rank": "C"},
+        },
+    )
+    assert "src/bad.py" in msg
+    assert "src/good.py" not in msg
+
+
+def test_radon_hal_reports_worst_function_not_worst_file_total():
+    """With functions_bug_free the worst, the file holding that function wins."""
+    msg = _pick(
+        "radon-hal",
+        HalsteadParser,
+        {"file_bug_free": 0.8, "functions_bug_free": 0.3},
+        {
+            "src/a.py": {"bug_free": 0.8, "functions": {"f": {"bug_free": 0.9}}},
+            "src/b.py": {"bug_free": 0.95, "functions": {"big": {"bug_free": 0.3}}},
+        },
+    )
+    assert "src/b.py" in msg
+    assert "big" in msg

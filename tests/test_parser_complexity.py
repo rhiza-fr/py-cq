@@ -119,3 +119,12 @@ def test_complexity_parse_duplicate_file_key():
     assert "src/foo.py" in tr.details
     assert "f" in tr.details["src/foo.py"]
     assert "g" in tr.details["src/foo.py"]
+
+
+def test_complexity_format_llm_message_rank_a_not_too_high():
+    """A rank A function is never reported as too complex."""
+    output = json.dumps({"src/m.py": [{"name": "mean", "complexity": 1, "rank": "A"}]})
+    tr = ComplexityParser().parse(raw(output))
+    msg = ComplexityParser().format_llm_message(tr)
+    assert "too high" not in msg
+    assert "mean" not in msg

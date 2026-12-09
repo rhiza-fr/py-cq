@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- `-o llm` and `-o llm-json` now report the worst function for `radon-cc`, the worst file for `radon-mi` and the worst file or function for `radon-hal`. They took the first file in radon's output, so `radon-cc` could report a rank A helper as "too complex" while a rank D function went unreported. `radon-cc` no longer reports rank A functions at all.
 - `vulture` now honours the project's `[tool.vulture] min_confidence`. cq passed `--min-confidence 60` on the command line, which overrides the project's setting, so changing it had no effect.
 
 ### Changed

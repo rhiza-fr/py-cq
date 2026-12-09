@@ -17,6 +17,20 @@ def _severity(score: float, config: ToolConfig) -> int:
     return 2
 
 
+_SCORE_KEYS = ("bug_free", "simplicity", "mi")
+
+
+def _worst_score(d: dict) -> float:
+    """Return the lowest per-item score in d and its nested dicts (radon-cc/mi/hal details)."""
+    scores = [
+        float(v)
+        for k, v in d.items()
+        if k in _SCORE_KEYS and isinstance(v, (int, float))
+    ]
+    scores += [_worst_score(v) for v in d.values() if isinstance(v, dict)]
+    return min(scores, default=1.0)
+
+
 def _single_issue_slices(
     tr: ToolResult,
     limit: int,
@@ -63,9 +77,7 @@ def _single_issue_slices(
             )
             cov_val = d.get("coverage", 0)
             coverage = float(cov_val) if isinstance(cov_val, (int, float, str)) else 0.0
-            bf_val = d.get("bug_free", 1.0)
-            bug_free = float(bf_val) if isinstance(bf_val, (int, float)) else 1.0
-            return (-failures, coverage, bug_free)
+            return (-failures, coverage, _worst_score(d))
 
         items = sorted(tr.details.items(), key=lambda x: _dict_sort_key(x[1]))
         for file, data in items:
