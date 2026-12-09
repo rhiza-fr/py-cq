@@ -134,6 +134,12 @@ def _implicitly_used_lines(path: str) -> tuple[set[int], set[int]]:
                     and isinstance(stmt.target, ast.Name)
                 ) or (enum and isinstance(stmt, ast.Assign)):
                     variables.add(stmt.lineno)
+        # TODO: also drop parameters an override must accept because its base method
+        # has them (e.g. `call` in `on_before_tool` overriding coreloop's AgentHooks).
+        # vulture reports them as unused variables. py-cq-agent works around this in
+        # verify.excused_vulture by resolving the base signature in the project's venv
+        # (py_cq_agent/pysym.py); here it would need the same lookup, for bases from
+        # installed libraries as well as from the project itself.
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and (
             node.name in ("__exit__", "__aexit__")
         ):
