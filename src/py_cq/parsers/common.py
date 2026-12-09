@@ -45,6 +45,9 @@ def format_source_context(
     if not raw_lines:
         return ""
     error_offset = line - context_start  # 0-based index of the error line in raw_lines
+    if error_offset >= len(raw_lines):
+        # count too small to reach the error line, or the file is shorter than line.
+        return ""
     collected = []
     # An issue on a decorator line belongs to the def it decorates.
     in_decorators = raw_lines[error_offset].startswith("@")
