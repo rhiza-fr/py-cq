@@ -1,12 +1,17 @@
 """Library API for py-cq. Instantiate CQ with a project root, then call methods."""
 
 import copy
+import sys
 from importlib import import_module
 from pathlib import Path
 
 from py_cq.config import load_user_config
 from py_cq.execution_engine import _cache, run_tools
-from py_cq.llm_formatter import format_for_llm_json
+from py_cq.llm_formatter import (
+    _fingerprint_from_slice,
+    _single_issue_slices,
+    format_for_llm_json,
+)
 from py_cq.localtypes import CombinedToolResults, Fingerprint, ToolConfig, ToolResult
 from py_cq.metric_aggregator import aggregate_metrics
 from py_cq.tool_registry import tool_registry
@@ -115,7 +120,8 @@ class CQ:
 
         user_cfg = load_user_config(self.path)
         self._context_lines: int = int(user_cfg.get("context_lines", 15))
-        self._registry = _apply_user_config(tool_registry, user_cfg)
+        self._tools = _apply_user_config(tool_registry, user_cfg)
+        self._registry = self._tools
 
         if self.path.is_file():
             self._registry = {
@@ -212,13 +218,20 @@ class CQ:
         """Return True if the fingerprinted issue is no longer present.
 
         Fingerprint format: ``tool::project::path[::line[::code]]``  (as returned by check_llm_json["id"])
+
+        Uses the fingerprint project's config (thresholds, excludes, user
+        tools), so it agrees with check_llm_json over the same scope.
         """
         fp = Fingerprint.from_string(fingerprint)
         if not fp.tool:
             raise ValueError(
                 f"Expected tool::project::path[::line[::code]], got: {fingerprint!r}"
             )
-        if fp.tool not in tool_registry:
+        project = Path(fp.project) if fp.project else None
+        if project and project.is_dir() and project.resolve() != self._project_root:
+            return CQ(project, workers=self._workers).is_fixed(fingerprint)
+        tc = self._tools.get(fp.tool)
+        if tc is None:
             raise ValueError(f"Unknown tool: {fp.tool!r}")
 
         if fp.code and fp.path:
@@ -228,27 +241,16 @@ class CQ:
                 base = Path(fp.project) if fp.project else self._project_root
                 file_path = (base / file_path) if base else file_path
             target = str(file_path)
-        elif fp.project and Path(fp.project).is_dir():
-            target = fp.project
-        elif fp.path:
-            file_path = Path(fp.path)
-            if not file_path.is_absolute():
-                file_path = (
-                    (self._project_root / file_path)
-                    if self._project_root
-                    else file_path
-                )
-            target = str(file_path)
         else:
+            # Same scope as check_llm_json: a file-level score depends on the rest
             target = str(self.path)
 
-        only_registry = {fp.tool: tool_registry[fp.tool]}
         tool_results = run_tools(
-            only_registry.values(),
+            [tc],
             target,
             max_workers=1,
             early_exit=False,
-            excludes=[],
+            excludes=self._excludes,
             project_root=str(self.path),
         )
 
@@ -256,10 +258,19 @@ class CQ:
             return False
 
         tr = tool_results[0]
-        tc = tool_registry[fp.tool]
 
         if not fp.code:
-            return bool(tr.metrics and min(tr.metrics.values()) >= tc.warning_threshold)
+            if not tr.metrics:
+                return False
+            if min(tr.metrics.values()) >= tc.warning_threshold:
+                return True
+            reported = {
+                _fingerprint_from_slice(fp.tool, s, self._project_root)
+                for s in _single_issue_slices(
+                    tr, sys.maxsize, project_root=self._project_root
+                )
+            }
+            return fingerprint not in reported
 
         def _file_matches(detail_file: str) -> bool:
             p = Path(detail_file).as_posix()

@@ -5,6 +5,7 @@
 ### Fixed
 
 - `-o llm` and `-o llm-json` now report the worst function for `radon-cc`, the worst file for `radon-mi` and the worst file or function for `radon-hal`. They took the first file in radon's output, so `radon-cc` could report a rank A helper as "too complex" while a rank D function went unreported. `radon-cc` no longer reports rank A functions at all.
+- `CQ.is_fixed` (and `cq is-fixed`) now agrees with `check_llm_json`. It re-ran the tool with cq's built-in thresholds and no excludes, ignoring the project's `[tool.cq]` thresholds, excludes and user-defined tools, so a `radon-cc` issue under `warning = 0.97` read as fixed while still reported. It now uses the fingerprint project's config, re-checks the scope `check_llm_json` used for file- and project-level fingerprints, and reports a pytest-style file fingerprint as fixed once that file no longer fails, even when another file does.
 - `vulture` now honours the project's `[tool.vulture] min_confidence`. cq passed `--min-confidence 60` on the command line, which overrides the project's setting, so changing it had no effect.
 
 ### Changed
