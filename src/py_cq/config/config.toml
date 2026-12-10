@@ -1,6 +1,6 @@
 [python.compile]
 command = "{python} -m compileall -f -r 10 -j 8 \"{context_path}\" -x \".*venv|\\.claude{exclude}\""
-exclude_format = "|{dotted_path}[\\\\/]"
+exclude_format = "|(^|[\\\\/]){dotted_path}[\\\\/]"
 use_declared_excludes = true
 parser = "CompileParser"
 order = 1
