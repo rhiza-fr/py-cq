@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-10
+
 ### Fixed
 
 - `-o llm` and `-o llm-json` now report the worst function for `radon-cc`, the worst file for `radon-mi` and the worst file or function for `radon-hal`. They took the first file in radon's output, so `radon-cc` could report a rank A helper as "too complex" while a rank D function went unreported. `radon-cc` no longer reports rank A functions at all.
@@ -9,6 +11,9 @@
 - `vulture` no longer reports an unused method parameter that the base method also has, such as `record` in a `logging.Handler.emit` override or `call` in an override of a library hook. An override must accept it. Parameters of stub methods (body only `...`, `pass`, a docstring or `raise NotImplementedError`, as in abstract and Protocol methods) and of `@overload` variants are no longer reported either. Base classes from the project and from its installed libraries are resolved without importing them, with `pysym` (now part of cq) run under the target's `.venv` interpreter.
 - `ty` import errors in `-o llm` now say why the import fails. cq looks the module up in the target's environment and reports whether it is missing (with similar module names) or present without that name or submodule (with similar names), or whether ty is searching a different environment. The hint also covers ty 1.x's `import-not-found` and `missing-module-member` rules. It had only matched `unresolved-import`, so ty 1.x import errors got no hint at all.
 - `ty` call errors in `-o llm` (`invalid-argument-type`, `missing-argument`, `unknown-argument`, `too-many-positional-arguments`, `no-matching-overload`, `parameter-already-assigned`) now include ty's own notes on the callee: where it is defined, the parameter, and every overload, for library functions as well as the project's own. cq runs ty a second time with full output to get them, and only for the issue it reports.
+- `compile` runs under the target project's Python and recompiles every file. It ran under cq's own interpreter, so syntax that is valid on the target's version (PEP 758 `except A, B:` on 3.14) was reported as a syntax error. It also counted only the files it recompiled, so the score depended on which `.pyc` files were fresh: the same commit could score 0.754, 0.778 or 0.059.
+- A missing `kingfisher` is reported once per process instead of on every check, so callers that check repeatedly no longer log it about ten times a run.
+- `-o llm` no longer crashes with `IndexError` when the source excerpt ends before the error line (a file shorter than the reported line, or a context count too small to reach it). The message is shown without source context.
 - `vulture` now honours the project's `[tool.vulture] min_confidence`. cq passed `--min-confidence 60` on the command line, which overrides the project's setting, so changing it had no effect.
 
 ### Changed
