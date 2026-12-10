@@ -96,7 +96,7 @@ def test_no_override_no_lookup(tmp_path: Path, monkeypatch):
     def fail(*_args, **_kwargs):
         raise AssertionError("pysym should not run")
 
-    monkeypatch.setattr("py_cq.parsers.vultureparser._base_params", fail)
+    monkeypatch.setattr("py_cq.parsers.vultureparser.pysym_batch", fail)
     tr = VultureParser().parse(_vulture(tmp_path))
     assert _names(tr) == {"unused"}
 
@@ -107,7 +107,7 @@ def test_lookup_failure_keeps_findings(tmp_path: Path, monkeypatch):
         "import logging\n\n\nclass H(logging.Handler):\n    def emit(self, record):\n        return None\n",
     )
     monkeypatch.setattr(
-        "py_cq.parsers.vultureparser._project_python", lambda _p: str(tmp_path / "nope")
+        "py_cq.parsers.common.project_python", lambda _p: str(tmp_path / "nope")
     )
     tr = VultureParser().parse(_vulture(tmp_path))
     assert _names(tr) == {"record"}

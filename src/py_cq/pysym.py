@@ -14,16 +14,19 @@ shown. Compiled and built-in modules count as present: their stub when they have
 else "compiled, no source". Standard library only: this file runs inside other projects'
 environments.
 
-With --params it reads {"path": [...], "symbols": [...]} as JSON on stdin and prints
-each function's parameter names (null when not found); vulture's parser uses it to
-recognise parameters an override must accept.
+With --params or --lookup it reads {"path": [...], "symbols": [...]} as JSON on stdin
+and prints, per symbol, its parameter names (null when not a function found here) or
+its lookup text. cq's vulture parser uses --params to recognise parameters an override
+must accept; its ty messages use --lookup to say why an import fails.
 """
 
 import ast
 import difflib
 import io
 import json
+import pkgutil
 import sys
+from collections.abc import Callable
 from importlib.machinery import PathFinder
 from pathlib import Path
 
@@ -245,8 +248,15 @@ def lookup_in_module(
                 return hit
         if find_module(f"{module}.{chain[0]}"):
             return lookup_in_module(f"{module}.{chain[0]}", chain[1:], seen)
+        submodules = (
+            [m.name for m in pkgutil.iter_modules([str(path.parent)])]
+            if path.stem == "__init__"
+            else []
+        )
         close = difflib.get_close_matches(
-            chain[0], [n for n in names if not n.startswith("_")], n=5
+            chain[0],
+            [n for n in [*names, *submodules] if not n.startswith("_")],
+            n=5,
         )
         return f"no {chain[0]!r} in {module} ({path})" + (
             f"; close: {', '.join(close)}" if close else ""
@@ -436,7 +446,11 @@ def _resolve(dotted: str) -> Found | str:
         module = ".".join(parts[:cut])
         if find_module(module):
             return lookup_in_module(module, parts[cut:])
-    return f"no module {parts[0]!r} in this environment ({sys.executable})"
+    tops = {m.name for m in pkgutil.iter_modules()} | set(sys.builtin_module_names)
+    close = difflib.get_close_matches(parts[0], tops, n=5)
+    return f"no module {parts[0]!r} in this environment ({sys.executable})" + (
+        f"; close: {', '.join(close)}" if close else ""
+    )
 
 
 def lookup(dotted: str) -> str:
@@ -466,26 +480,30 @@ def params(dotted: str) -> list[str] | None:
     return list(dict.fromkeys(names)) or None
 
 
-def _params_batch(request: dict) -> dict[str, list[str] | None]:
-    """`params` for each of request["symbols"], with request["path"] appended to sys.path."""
+def _batch(request: dict, fn: Callable[[str], object]) -> dict[str, object]:
+    """*fn* for each of request["symbols"], with request["path"] appended to sys.path; None on failure."""
     sys.path += request.get("path", [])
-    out: dict[str, list[str] | None] = {}
+    out: dict[str, object] = {}
     for symbol in request.get("symbols", []):
         try:
-            out[symbol] = params(symbol)
+            out[symbol] = fn(symbol)
         except (OSError, SyntaxError, ValueError, RecursionError):
             out[symbol] = None
     return out
 
 
+_MODES: dict[str, Callable[[str], object]] = {"--params": params, "--lookup": lookup}
+
+
 if __name__ == "__main__":
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8")
-    if sys.argv[1:] == ["--params"]:  # JSON {"path": [...], "symbols": [...]} on stdin
-        print(json.dumps(_params_batch(json.load(sys.stdin))))
+    if len(sys.argv) == 2 and sys.argv[1] in _MODES:
+        # JSON {"path": [...], "symbols": [...]} on stdin
+        print(json.dumps(_batch(json.load(sys.stdin), _MODES[sys.argv[1]])))
     elif len(sys.argv) == 2:
         print(lookup(sys.argv[1]))
     else:
         sys.exit(
-            "usage: python -I pysym.py package.module.Name.attr | --params < request.json"
+            "usage: python -I pysym.py package.module.Name.attr | --params|--lookup < request.json"
         )

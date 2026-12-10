@@ -29,10 +29,7 @@ score stored under the ``dead_code`` metric key.
 """
 
 import ast
-import json
 import re
-import subprocess  # nosec B404: runs pysym under the target's own interpreter
-import sys
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -41,6 +38,7 @@ from py_cq.localtypes import AbstractParser, RawResult, ToolResult
 from py_cq.parsers.common import (
     extract_first_issue,
     format_source_context,
+    pysym_batch,
     resolve_path,
     score_logistic_variant,
 )
@@ -257,38 +255,6 @@ def _override_candidates(path: str) -> tuple[dict[tuple[int, str], list[str]], P
     return found, root
 
 
-def _project_python(project_path: str) -> str:
-    """Return the target's venv interpreter, else cq's own (it still knows the standard library)."""
-    venv = Path(project_path or ".") / ".venv"
-    for exe in (venv / "Scripts" / "python.exe", venv / "bin" / "python"):
-        if exe.is_file():
-            return str(exe)
-    return sys.executable
-
-
-def _base_params(
-    python: str, symbols: set[str], path: set[Path]
-) -> dict[str, list[str] | None]:
-    """Return pysym's parameter names for each of *symbols*, looked up under *python*."""
-    request = json.dumps(
-        {"path": sorted(str(p) for p in path), "symbols": sorted(symbols)}
-    )
-    try:
-        result = subprocess.run(  # nosec B603: fixed argv, no shell
-            [python, "-I", pysym.__file__, "--params"],
-            input=request,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=60,
-            check=False,
-        )
-        out = json.loads(result.stdout)
-    except (OSError, subprocess.TimeoutExpired, ValueError):
-        return {}
-    return out if isinstance(out, dict) else {}
-
-
 def _required_by_base(files: dict[str, list], project_path: str) -> None:
     """Drop unused parameters that a base method also has: an override must accept them.
 
@@ -298,8 +264,7 @@ def _required_by_base(files: dict[str, list], project_path: str) -> None:
     """
     pending = []
     symbols: set[str] = set()
-    base_dir = Path(project_path or ".")
-    path = {base_dir, base_dir / "src"}
+    path: set[Path] = set()
     for file, issues in files.items():
         if not any(i["type"] == "unused variable" for i in issues):
             continue
@@ -312,7 +277,7 @@ def _required_by_base(files: dict[str, list], project_path: str) -> None:
                 symbols.update(bases)
     if not pending:
         return
-    params = _base_params(_project_python(project_path), symbols, path)
+    params = pysym_batch(project_path, "--params", symbols, path)
     for file, issue, bases in pending:
         if any(issue["name"] in (params.get(b) or ()) for b in bases):
             files[file].remove(issue)

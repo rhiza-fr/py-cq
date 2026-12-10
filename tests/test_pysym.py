@@ -158,3 +158,25 @@ def test_params_cli_reads_path_and_symbols_from_stdin(tmp_path: Path):
         "mod.A.nope": None,
         "logging.Handler.emit": ["self", "record"],
     }
+
+
+def test_close_names_include_submodules_and_top_level_modules(lib: Path):
+    (lib / "helpers.py").write_text("", encoding="utf-8")
+    assert "close: helpers" in pysym.lookup("lib.helper")
+    assert "close: logging" in pysym.lookup("loging.x")
+
+
+def test_lookup_cli_batch(tmp_path: Path):
+    (tmp_path / "mod.py").write_text("def f(a): ...\n", encoding="utf-8")
+    request = {"path": [str(tmp_path)], "symbols": ["mod.f", "mod.g"]}
+    out = json.loads(
+        subprocess.run(
+            [sys.executable, "-I", pysym.__file__, "--lookup"],
+            input=json.dumps(request),
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    )
+    assert "def f(a)" in out["mod.f"]
+    assert out["mod.g"].startswith("Error: no 'g' in mod")

@@ -12,11 +12,18 @@ This module groups small utilities for several concerns:
   locate and reference definitions across a project tree.
 * Output formatting - :func:`format_issue_header` builds issue headers.
 * Parsing - :func:`parse_json_dict` and :func:`extract_first_issue` read tool
-  output into Python structures."""
+  output into Python structures.
+* Symbol lookup - :func:`pysym_batch` runs :mod:`py_cq.pysym` under the
+  target's interpreter (:func:`project_python`)."""
 
 import json
 import re
+import subprocess  # nosec B404: runs pysym under the target's own interpreter
+import sys
+from collections.abc import Iterable
 from pathlib import Path
+
+from py_cq import pysym
 
 
 def read_source_lines(file_path: str, line: int, count: int = 5) -> str:
@@ -400,3 +407,42 @@ def score_logistic_variant(
     except OverflowError:  # pragma: no cover
         return 0.0  # Score becomes 0 if term is too large
     return 1.0 / (1.0 + term)
+
+
+def project_python(project_path: str) -> str:
+    """Return the target's venv interpreter, else cq's own (it still knows the standard library)."""
+    venv = Path(project_path or ".") / ".venv"
+    for exe in (venv / "Scripts" / "python.exe", venv / "bin" / "python"):
+        if exe.is_file():
+            return str(exe)
+    return sys.executable
+
+
+def pysym_batch(
+    project_path: str, mode: str, symbols: set[str], path: Iterable[Path] = ()
+) -> dict:
+    """Run pysym's *mode* (``--params`` or ``--lookup``) on *symbols* under the target's interpreter.
+
+    The project root, its ``src`` and *path* are appended to the lookup's
+    sys.path, so the project's own modules resolve even when not installed.
+    Returns {} when the lookup cannot run.
+    """
+    base = Path(project_path or ".")
+    search = {base, base / "src", *path}
+    request = json.dumps(
+        {"path": sorted(str(p) for p in search), "symbols": sorted(symbols)}
+    )
+    try:
+        result = subprocess.run(  # nosec B603: fixed argv, no shell
+            [project_python(project_path), "-I", pysym.__file__, mode],
+            input=request,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=60,
+            check=False,
+        )
+        out = json.loads(result.stdout)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return {}
+    return out if isinstance(out, dict) else {}
