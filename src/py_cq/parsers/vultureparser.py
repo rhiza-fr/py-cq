@@ -112,11 +112,52 @@ def _decorator_name(decorator: ast.expr) -> str:
     return "@" + ".".join(reversed(parts))
 
 
+def _param_lines(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> set[int]:
+    """Return the lines of *fn*'s parameters."""
+    a = fn.args
+    return {
+        x.lineno
+        for x in [*a.posonlyargs, *a.args, *a.kwonlyargs, a.vararg, a.kwarg]
+        if x is not None
+    }
+
+
+def _is_stub(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Return True if *fn*'s body only declares it: ``...``, ``pass`` or ``raise NotImplementedError``.
+
+    Abstract, Protocol and default no-op hook methods name parameters for
+    their overrides and callers, not to use them. A docstring may come first.
+    """
+    body = fn.body
+    if (
+        body
+        and isinstance(body[0], ast.Expr)
+        and isinstance(body[0].value, ast.Constant)
+        and isinstance(body[0].value.value, str)
+    ):
+        body = body[1:]
+    if not body:
+        return True
+    if len(body) != 1:
+        return False
+    stmt = body[0]
+    if isinstance(stmt, ast.Pass):
+        return True
+    if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant):
+        return stmt.value.value is Ellipsis
+    if isinstance(stmt, ast.Raise) and stmt.exc is not None:
+        exc = stmt.exc.func if isinstance(stmt.exc, ast.Call) else stmt.exc
+        return isinstance(exc, ast.Name) and exc.id == "NotImplementedError"
+    return False
+
+
 def _implicitly_used_lines(path: str) -> tuple[set[int], set[int]]:
     """Return ``(variable_lines, definition_lines)`` used without being named.
 
     Variables: typed class-body fields, enum members (looked up by value or
-    iterated) and ``__exit__``/``__aexit__`` parameters (fixed by the protocol).
+    iterated), ``__exit__``/``__aexit__`` parameters (fixed by the protocol)
+    and parameters of stub methods and @overload variants (they declare an
+    interface, see ``_is_stub``).
     Definitions: functions and classes registered by a framework decorator.
     """
     try:
@@ -140,15 +181,19 @@ def _implicitly_used_lines(path: str) -> tuple[set[int], set[int]]:
         if isinstance(node, ast.ClassDef):
             enum = _is_enum(node)
             for stmt in node.body:
-                if (
+                if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    if _is_stub(stmt):
+                        variables.update(_param_lines(stmt))
+                elif (
                     isinstance(stmt, ast.AnnAssign)
                     and isinstance(stmt.target, ast.Name)
                 ) or (enum and isinstance(stmt, ast.Assign)):
                     variables.add(stmt.lineno)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and (
             node.name in ("__exit__", "__aexit__")
+            or any(_decorator_name(d).endswith("overload") for d in node.decorator_list)
         ):
-            variables.update(arg.lineno for arg in node.args.args)
+            variables.update(_param_lines(node))
     return variables, definitions
 
 

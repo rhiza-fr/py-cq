@@ -54,12 +54,12 @@ def test_override_params_are_kept(tmp_path: Path):
         "\n"
         "class Handler(logging.Handler):\n"
         "    def emit(self, record):\n"
-        "        pass\n"
+        "        return None\n"
         "\n"
         "\n"
         "class Local:\n"
         "    def f(self, a):\n"
-        "        pass\n"
+        "        return 0\n"
         "\n"
         "\n"
         "class Sub(Local):\n"
@@ -81,10 +81,9 @@ def test_override_params_are_kept(tmp_path: Path):
         for f, issues in tr.details.items()
         for i in issues
     }
-    # The bases' own unused parameters stay; the overrides' are dropped.
+    # Local.f's own unused parameter stays; the overrides' are dropped, and
+    # Base.run's because it is a stub.
     assert found == {
-        ("base.py", 2, "item"),
-        ("base.py", 2, "flag"),
         ("impl.py", 7, "extra"),
         ("impl.py", 10, "y"),
         ("impl.py", 20, "a"),
@@ -105,10 +104,49 @@ def test_no_override_no_lookup(tmp_path: Path, monkeypatch):
 def test_lookup_failure_keeps_findings(tmp_path: Path, monkeypatch):
     _write(
         tmp_path / "m.py",
-        "import logging\n\n\nclass H(logging.Handler):\n    def emit(self, record):\n        pass\n",
+        "import logging\n\n\nclass H(logging.Handler):\n    def emit(self, record):\n        return None\n",
     )
     monkeypatch.setattr(
         "py_cq.parsers.vultureparser._project_python", lambda _p: str(tmp_path / "nope")
     )
     tr = VultureParser().parse(_vulture(tmp_path))
     assert _names(tr) == {"record"}
+
+
+def test_stub_method_and_overload_params_are_kept(tmp_path: Path):
+    _write(
+        tmp_path / "m.py",
+        "from typing import Protocol, overload\n"
+        "\n"
+        "\n"
+        "class Hooks(Protocol):\n"
+        "    def a(self, p1): ...\n"
+        "\n"
+        "    def b(self, p2):\n"
+        '        """Called on b."""\n'
+        "\n"
+        "    def c(self, p3):\n"
+        "        raise NotImplementedError\n"
+        "\n"
+        "    def d(self, p4):\n"
+        "        pass\n"
+        "\n"
+        "    def e(self, p5):\n"
+        "        return 1\n"
+        "\n"
+        "\n"
+        "@overload\n"
+        "def f(p6: int) -> int: ...\n"
+        "@overload\n"
+        "def f(p6: str) -> str: ...\n"
+        "def f(p6):\n"
+        "    return 0\n"
+        "\n"
+        "\n"
+        "def g(p7):\n"
+        "    pass\n",
+    )
+    tr = VultureParser().parse(_vulture(tmp_path))
+    found = {(i["line"], i["name"]) for v in tr.details.values() for i in v}
+    # Only the real implementations' unused parameters stay.
+    assert found == {(16, "p5"), (24, "p6"), (28, "p7")}
