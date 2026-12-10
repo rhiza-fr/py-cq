@@ -447,7 +447,9 @@ def _resolve(dotted: str) -> Found | str:
         if find_module(module):
             return lookup_in_module(module, parts[cut:])
     tops = {m.name for m in pkgutil.iter_modules()} | set(sys.builtin_module_names)
-    close = difflib.get_close_matches(parts[0], tops, n=5)
+    close = difflib.get_close_matches(
+        parts[0], [t for t in tops if not t.startswith("_")], n=5
+    )
     return f"no module {parts[0]!r} in this environment ({sys.executable})" + (
         f"; close: {', '.join(close)}" if close else ""
     )

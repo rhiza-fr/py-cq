@@ -11,9 +11,13 @@ The concise output format is one diagnostic per line::
 followed by a summary line ``Found N diagnostic`` or ``All checks passed!``.
 Errors count more heavily than warnings toward the score."""
 
+import os
 import re
+import subprocess  # nosec B404: only for its exception types
 from collections.abc import Callable
+from pathlib import Path
 
+from py_cq.execution_engine import _run_command
 from py_cq.localtypes import AbstractParser, RawResult, ToolResult
 from py_cq.parsers.common import (
     extract_first_issue,
@@ -206,6 +210,69 @@ def _format_import(
     return f"{base}\n\n{note}"
 
 
+# Call errors whose full ty output shows the callee: its definition, the
+# parameter, or every overload, from the project or a library's stubs.
+_CALL_CODES = {
+    "invalid-argument-type",
+    "missing-argument",
+    "unknown-argument",
+    "too-many-positional-arguments",
+    "no-matching-overload",
+    "parameter-already-assigned",
+}
+_FULL_HEADER_RE = re.compile(r"^(?:error|warning)\[([^\]]+)\]: ")
+_FULL_AT_RE = re.compile(r"^\s*--> (.+):(\d+):\d+$")
+
+
+def _full_notes(full: str, file: str, line: int, code: str, project_path: str) -> str:
+    """Return the ``info:`` part of the block for *code* at *file*:*line* in ty's full output."""
+    target = Path(file).resolve()
+    blocks: list[list[str]] = []
+    for text in full.splitlines():
+        if _FULL_HEADER_RE.match(text):
+            blocks.append([])
+        if blocks:
+            blocks[-1].append(text)
+    for block in blocks:
+        header = _FULL_HEADER_RE.match(block[0])
+        at = _FULL_AT_RE.match(block[1]) if len(block) > 1 else None
+        if not header or not at or header.group(1) != code or int(at.group(2)) != line:
+            continue
+        if Path(resolve_path(project_path, at.group(1))).resolve() != target:
+            continue
+        start = next((i for i, t in enumerate(block) if t.startswith("info:")), None)
+        return "\n".join(block[start:]).rstrip() if start is not None else ""
+    return ""
+
+
+def _callee_notes(tr: ToolResult, file: str, line: int, code: str) -> str:
+    """Return ty's notes on the callee of a call error, by re-running ty with full output.
+
+    ty's concise output drops them: where the function is defined, the
+    parameter, and the overloads it tried. Returns "" when they cannot be had.
+    """
+    command = tr.raw.command if tr.raw else ""
+    if "--output-format concise" not in command:
+        return ""
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("VIRTUAL_ENV", "PYTHONHOME", "PYTHONPATH")
+    }
+    cwd = Path(tr.project_path) if tr.project_path else None
+    try:
+        stdout, _, _, _ = _run_command(
+            command.replace("--output-format concise", "--output-format full"),
+            env,
+            None,
+            cwd,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    notes = _full_notes(stdout, file, line, code, tr.project_path)
+    return f"\n\nty's notes on the callee:\n```text\n{notes}\n```" if notes else ""
+
+
 _CUSTOM_FORMAT: dict[str, Callable[[str, int, str], str]] = {
     "call-non-callable": _format_call_non_callable,
     "invalid-argument-type": _format_invalid_argument_type,
@@ -278,7 +345,11 @@ class TyParser(AbstractParser):
             return _format_import(resolved_file, line, code, message, tr.project_path)
         fmt_fn = _CUSTOM_FORMAT.get(code)
         if fmt_fn and isinstance(line, int):
-            return fmt_fn(resolved_file, line, message)
-        return format_issue_header(
-            resolved_file, line, code, message
-        ) + format_source_context(resolved_file, line, count=context_lines)
+            text = fmt_fn(resolved_file, line, message)
+        else:
+            text = format_issue_header(
+                resolved_file, line, code, message
+            ) + format_source_context(resolved_file, line, count=context_lines)
+        if code in _CALL_CODES and isinstance(line, int):
+            text += _callee_notes(tr, resolved_file, line, code)
+        return text
