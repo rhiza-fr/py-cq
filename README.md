@@ -204,7 +204,7 @@ Then run `/cq-fix` in Claude Code. The `` !`...` `` line runs `cq` when the comm
 Add `cq` as a quality gate to a workflow:
 
 ```yaml
-- uses: actions/checkout@v4
+- uses: actions/checkout@v7
 - uses: rhiza-fr/py-cq@v0.5.0
 ```
 
