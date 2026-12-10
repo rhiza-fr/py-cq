@@ -18,14 +18,25 @@ reports them as unused variables. Mock setup attributes (``return_value``,
 ``side_effect``, ``__enter__``, ``__exit__``), ``mock_*`` patch parameters
 and pydantic's ``model_config`` are dropped for the same reason.
 
+An unused parameter of a method is dropped when a base method has the same
+parameter, since an override must accept it. Bases from installed libraries
+count too: the parser runs ``py_cq/pysym.py`` under the target's
+``.venv`` interpreter (or cq's own when it has none) to read their
+signatures, without importing anything.
+
 The parser counts violations and converts the count into a logistic-variant
 score stored under the ``dead_code`` metric key.
 """
 
 import ast
+import json
 import re
+import subprocess  # nosec B404: runs pysym under the target's own interpreter
+import sys
 from fnmatch import fnmatchcase
+from pathlib import Path
 
+from py_cq import pysym
 from py_cq.localtypes import AbstractParser, RawResult, ToolResult
 from py_cq.parsers.common import (
     extract_first_issue,
@@ -134,17 +145,134 @@ def _implicitly_used_lines(path: str) -> tuple[set[int], set[int]]:
                     and isinstance(stmt.target, ast.Name)
                 ) or (enum and isinstance(stmt, ast.Assign)):
                     variables.add(stmt.lineno)
-        # TODO: also drop parameters an override must accept because its base method
-        # has them (e.g. `call` in `on_before_tool` overriding coreloop's AgentHooks).
-        # vulture reports them as unused variables. py-cq-agent works around this in
-        # verify.excused_vulture by resolving the base signature in the project's venv
-        # (py_cq_agent/pysym.py); here it would need the same lookup, for bases from
-        # installed libraries as well as from the project itself.
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and (
             node.name in ("__exit__", "__aexit__")
         ):
             variables.update(arg.lineno for arg in node.args.args)
     return variables, definitions
+
+
+def _module_of(path: Path) -> tuple[str, Path]:
+    """Return the dotted module name of *path* and the sys.path entry it imports from."""
+    parts = [] if path.stem == "__init__" else [path.stem]
+    parent = path.parent
+    while (parent / "__init__.py").is_file():
+        parts.insert(0, parent.name)
+        parent = parent.parent
+    return ".".join(parts), parent
+
+
+def _imported(tree: ast.Module, module: str, file: Path) -> dict[str, str]:
+    """Map the names *tree* imports to their dotted import path."""
+    names: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            src = pysym._absolute(module, file, node)
+            names.update({a.asname or a.name: f"{src}.{a.name}" for a in node.names})
+        elif isinstance(node, ast.Import):
+            for a in node.names:
+                if a.asname:
+                    names[a.asname] = a.name
+                else:
+                    top = a.name.split(".")[0]
+                    names[top] = top
+    return names
+
+
+def _override_candidates(path: str) -> tuple[dict[tuple[int, str], list[str]], Path]:
+    """Map each method parameter, as ``(line, name)``, to the base methods it may override.
+
+    Bases are named by dotted path: through the file's imports, or as a class
+    of this module. Also returns the sys.path entry the file imports from.
+    """
+    file = Path(path)
+    module, root = _module_of(file)
+    try:
+        tree = get_source(path).tree
+    except OSError:
+        return {}, root
+    if not isinstance(tree, ast.Module):
+        return {}, root
+    imported = _imported(tree, module, file)
+    local = {n.name for n in tree.body if isinstance(n, ast.ClassDef)}
+    found: dict[tuple[int, str], list[str]] = {}
+    for cls in (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)):
+        bases = []
+        for base in cls.bases:
+            head, _, rest = pysym._dotted(base).partition(".")
+            if head in imported:
+                bases.append(".".join(filter(None, [imported[head], rest])))
+            elif head in local and not rest:
+                bases.append(f"{module}.{head}")
+        for fn in cls.body:
+            if bases and isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                a = fn.args
+                for arg in [*a.posonlyargs, *a.args, *a.kwonlyargs]:
+                    found[(arg.lineno, arg.arg)] = [f"{b}.{fn.name}" for b in bases]
+    return found, root
+
+
+def _project_python(project_path: str) -> str:
+    """Return the target's venv interpreter, else cq's own (it still knows the standard library)."""
+    venv = Path(project_path or ".") / ".venv"
+    for exe in (venv / "Scripts" / "python.exe", venv / "bin" / "python"):
+        if exe.is_file():
+            return str(exe)
+    return sys.executable
+
+
+def _base_params(
+    python: str, symbols: set[str], path: set[Path]
+) -> dict[str, list[str] | None]:
+    """Return pysym's parameter names for each of *symbols*, looked up under *python*."""
+    request = json.dumps(
+        {"path": sorted(str(p) for p in path), "symbols": sorted(symbols)}
+    )
+    try:
+        result = subprocess.run(  # nosec B603: fixed argv, no shell
+            [python, "-I", pysym.__file__, "--params"],
+            input=request,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=60,
+            check=False,
+        )
+        out = json.loads(result.stdout)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return {}
+    return out if isinstance(out, dict) else {}
+
+
+def _required_by_base(files: dict[str, list], project_path: str) -> None:
+    """Drop unused parameters that a base method also has: an override must accept them.
+
+    vulture reports them as unused variables, but removing one breaks the
+    override. Bases are resolved with pysym under the target's interpreter, so
+    bases from installed libraries count as well as the project's own.
+    """
+    pending = []
+    symbols: set[str] = set()
+    base_dir = Path(project_path or ".")
+    path = {base_dir, base_dir / "src"}
+    for file, issues in files.items():
+        if not any(i["type"] == "unused variable" for i in issues):
+            continue
+        candidates, root = _override_candidates(resolve_path(project_path, file))
+        path.add(root)
+        for issue in issues:
+            bases = candidates.get((issue["line"], issue["name"]), [])
+            if issue["type"] == "unused variable" and bases:
+                pending.append((file, issue, bases))
+                symbols.update(bases)
+    if not pending:
+        return
+    params = _base_params(_project_python(project_path), symbols, path)
+    for file, issue, bases in pending:
+        if any(issue["name"] in (params.get(b) or ()) for b in bases):
+            files[file].remove(issue)
+            if not files[file]:
+                del files[file]
 
 
 class VultureParser(AbstractParser):
@@ -189,6 +317,7 @@ class VultureParser(AbstractParser):
                 files[path] = kept
             else:
                 del files[path]
+        _required_by_base(files, raw_result.project_path)
         count = sum(len(v) for v in files.values())
         score = score_logistic_variant(count, scale_factor=15)
         return ToolResult(raw=raw_result, metrics={"dead_code": score}, details=files)
