@@ -16,7 +16,7 @@ inputs:
     description: 'Extra arguments for `cq check`, for example `--skip coverage`.'
     default: ''
   package:
-    description: 'What `uv tool install` installs: a version pin such as `python-code-quality==0.4.2`, or a path.'
+    description: 'What `uv tool install` installs: a version pin such as `python-code-quality==0.5.0`, or a path.'
     default: 'python-code-quality'
   kingfisher:
     description: 'Install Kingfisher so the secret scan runs (about 41 MB). Set to `false` to skip it.'

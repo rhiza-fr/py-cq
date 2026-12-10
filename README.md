@@ -117,7 +117,7 @@ cq check . -o score         # print score, exit 1 on errors
 | 13 | radon hal | Halstead volume / bug estimate |
 | 14 | ruff format | Formatting (fraction of files already formatted) |
 
-By default all tools run in parallel. With `-o llm`, tools run in this order and `cq` stops at the first tool that fails, since later results are not needed to pick the top issue. `coverage` starts alongside `pytest` and is cancelled if `pytest` fails, scoring `0%` without a second test run.
+By default all tools run in parallel. With `-o llm`, tools run in this order and `cq` stops at the first tool that fails, since later results are not needed to pick the top issue. `pytest` and `coverage` share one test run under coverage, so the suite runs once.
 
 Tool output is cached with diskcache, so re-runs on unchanged files are fast. The cache stays under 100 MB, keeps entries for up to 5 days, and is stored as JSON (cq never writes pickles).
 
@@ -205,7 +205,7 @@ Add `cq` as a quality gate to a workflow:
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: rhiza-fr/py-cq@v0.4.2
+- uses: rhiza-fr/py-cq@v0.5.0
 ```
 
 The step fails when any tool falls below its error threshold. The job summary shows the score table and, on failure, up to 3 issues from the first failing tool, with the code around each one.
@@ -217,7 +217,7 @@ Inputs, all optional:
 | `path` | `.` | Project directory or file to check |
 | `limit` | `3` | Number of issues to show on failure |
 | `args` | | Extra `cq check` arguments, for example `--skip coverage` |
-| `package` | `python-code-quality` | What `uv tool install` installs, for example `python-code-quality==0.4.2` |
+| `package` | `python-code-quality` | What `uv tool install` installs, for example `python-code-quality==0.5.0` |
 | `kingfisher` | `true` | Install Kingfisher so the secret scan runs |
 
 The action installs `uv` if the runner does not have it. It also works on Gitea Actions, which does not display the job summary; the table and issues are printed to the log as well.
@@ -228,7 +228,7 @@ Add to your `.pre-commit-config.yaml`:
 
 ```yaml
 - repo: https://github.com/rhiza-fr/py-cq
-  rev: v0.4.2
+  rev: v0.5.0
   hooks:
     - id: cq
 ```
