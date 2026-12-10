@@ -216,3 +216,10 @@ def test_find_in_project_not_found_multiple_files(tmp_path):
     other.write_text("def also_known(): pass\n")
     result = find_in_project("nonexistent_func", str(hint))
     assert result == ("", "")
+
+
+def test_format_source_context_count_short_of_error_line(tmp_path):
+    """A count that ends before the error line gives no context instead of raising."""
+    f = tmp_path / "m.py"
+    f.write_text("a = 1\nb = 2\nc = 3\nd = 4\ne = 5\n", encoding="utf-8")
+    assert format_source_context(str(f), 5, context=3, count=2) == ""

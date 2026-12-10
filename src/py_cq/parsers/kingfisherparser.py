@@ -18,6 +18,7 @@ from py_cq.localtypes import AbstractParser, RawResult, ToolResult
 from py_cq.parsers.common import extract_first_issue, score_logistic_variant
 
 log = logging.getLogger("cq")
+_warned = False
 
 
 class KingfisherParser(AbstractParser):
@@ -28,6 +29,10 @@ class KingfisherParser(AbstractParser):
         try:
             findings = json.loads(raw_result.stdout)["findings"]
         except (ValueError, KeyError, TypeError):
+            global _warned
+            if _warned:
+                return ToolResult(raw=raw_result)
+            _warned = True
             log.warning(
                 "kingfisher produced no report (return_code=%s), skipping. "
                 "Install it with `uv tool install kingfisher-bin`.",

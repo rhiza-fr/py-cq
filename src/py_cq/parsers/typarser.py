@@ -11,15 +11,20 @@ The concise output format is one diagnostic per line::
 followed by a summary line ``Found N diagnostic`` or ``All checks passed!``.
 Errors count more heavily than warnings toward the score."""
 
+import os
 import re
+import subprocess  # nosec B404: only for its exception types
 from collections.abc import Callable
+from pathlib import Path
 
+from py_cq.execution_engine import _run_command
 from py_cq.localtypes import AbstractParser, RawResult, ToolResult
 from py_cq.parsers.common import (
     extract_first_issue,
     find_enclosing_function,
     format_issue_header,
     format_source_context,
+    pysym_batch,
     resolve_path,
     score_logistic_variant,
 )
@@ -113,36 +118,165 @@ def _format_possibly_missing_submodule(file: str, line: int, message: str) -> st
     )
 
 
-def _format_unresolved_import(file: str, line: int, message: str) -> str:
-    """Format a ty 'unresolved-import' diagnostic for LLM consumption.
+_MEMBER_RE = re.compile(r"Module `([^`]+)` has no member `([^`]+)`")
+_NO_NAME_RE = re.compile(r"^Error: no '(.+?)' in (\S+) \((.+?)\)(?:; close: (.+))?$")
+# ty 0.x called a missing module unresolved-import; ty 1.x splits it into
+# import-not-found and missing-module-member.
+_IMPORT_CODES = {"unresolved-import", "import-not-found", "missing-module-member"}
 
-    Advises checking whether the module was renamed, deleted, or needs installation.
+
+def _ticked(names: str) -> str:
+    """Return a comma-separated name list with each name in backticks."""
+    return ", ".join(f"`{n.strip()}`" for n in names.split(","))
+
+
+def _import_diagnosis(symbol: str, project_path: str) -> str:
+    """Say why *symbol* cannot be imported, from a pysym lookup in the target's environment.
+
+    Returns "" when the lookup cannot run.
+    """
+    text = pysym_batch(project_path, "--lookup", {symbol}).get(symbol)
+    if not isinstance(text, str) or not text:
+        return ""
+    first = text.splitlines()[0]
+    if first.startswith("Error: no module "):
+        close = first.partition("; close: ")[2]
+        note = (
+            f"`{symbol.split('.')[0]}` is not installed in the project's environment."
+        )
+        if close:
+            note += f" Similar module names there: {_ticked(close)}."
+        return note + (
+            " If it is a typo, fix the import. If it is a third-party package, add it"
+            " to the project's dependencies (its distribution name can differ from the"
+            " import name). If it is the project's own module, check its path."
+        )
+    m = _NO_NAME_RE.match(first)
+    if m:
+        name, module, where, close = m.groups()
+        note = f"`{module}` exists ({where}) but has no `{name}`."
+        if close:
+            note += f" Similar names there: {_ticked(close)}."
+        return note + (
+            " Fix the name, or check whether the installed version still provides it."
+        )
+    if first.startswith("Error: "):
+        return f"Looking it up in the project's environment: {first.removeprefix('Error: ')}."
+    return (
+        f"`{symbol}` does exist in the project's environment ({first}), so ty is not"
+        " searching that environment. Check ty's `environment.python` and"
+        " `environment.extra-paths` settings."
+    )
+
+
+def _format_import(
+    file: str, line: int, code: str, message: str, project_path: str
+) -> str:
+    """Format a ty missing-module or missing-member diagnostic for LLM consumption.
+
+    Looks the import up in the target's environment to say whether the module
+    is not installed, or is installed without that name, with similar names.
 
     Args:
         file: Resolved file path.
         line: Line number of the diagnostic.
+        code: The ty rule (see ``_IMPORT_CODES``).
         message: The diagnostic message from ty.
+        project_path: The target project's root, to find its interpreter.
 
     Returns:
         Markdown-formatted issue report with fix hints.
     """
-    base = format_issue_header(
-        file, line, "unresolved-import", message
-    ) + format_source_context(file, line, context=1, count=3)
-    m = _IMPORT_MODULE_RE.search(message)
-    module = f"`{m.group(1)}`" if m else "the module"
-    return base + (
-        f"\n\n{module} cannot be found. Check whether it has been renamed or deleted. "
-        f"If it is no longer needed, remove the import. "
-        f"If the module exists but is not installed, add it to your dependencies."
+    base = format_issue_header(file, line, code, message) + format_source_context(
+        file, line, context=1, count=3
     )
+    member = _MEMBER_RE.search(message)
+    module = _IMPORT_MODULE_RE.search(message)
+    symbol = (
+        f"{member.group(1)}.{member.group(2)}"
+        if member
+        else module.group(1)
+        if module
+        else ""
+    )
+    note = _import_diagnosis(symbol, project_path) if symbol else ""
+    if not note:
+        shown = f"`{symbol}`" if symbol else "the module"
+        note = (
+            f"{shown} cannot be found. Check whether it has been renamed or deleted. "
+            "If it is no longer needed, remove the import. "
+            "If the module exists but is not installed, add it to your dependencies."
+        )
+    return f"{base}\n\n{note}"
+
+
+# Call errors whose full ty output shows the callee: its definition, the
+# parameter, or every overload, from the project or a library's stubs.
+_CALL_CODES = {
+    "invalid-argument-type",
+    "missing-argument",
+    "unknown-argument",
+    "too-many-positional-arguments",
+    "no-matching-overload",
+    "parameter-already-assigned",
+}
+_FULL_HEADER_RE = re.compile(r"^(?:error|warning)\[([^\]]+)\]: ")
+_FULL_AT_RE = re.compile(r"^\s*--> (.+):(\d+):\d+$")
+
+
+def _full_notes(full: str, file: str, line: int, code: str, project_path: str) -> str:
+    """Return the ``info:`` part of the block for *code* at *file*:*line* in ty's full output."""
+    target = Path(file).resolve()
+    blocks: list[list[str]] = []
+    for text in full.splitlines():
+        if _FULL_HEADER_RE.match(text):
+            blocks.append([])
+        if blocks:
+            blocks[-1].append(text)
+    for block in blocks:
+        header = _FULL_HEADER_RE.match(block[0])
+        at = _FULL_AT_RE.match(block[1]) if len(block) > 1 else None
+        if not header or not at or header.group(1) != code or int(at.group(2)) != line:
+            continue
+        if Path(resolve_path(project_path, at.group(1))).resolve() != target:
+            continue
+        start = next((i for i, t in enumerate(block) if t.startswith("info:")), None)
+        return "\n".join(block[start:]).rstrip() if start is not None else ""
+    return ""
+
+
+def _callee_notes(tr: ToolResult, file: str, line: int, code: str) -> str:
+    """Return ty's notes on the callee of a call error, by re-running ty with full output.
+
+    ty's concise output drops them: where the function is defined, the
+    parameter, and the overloads it tried. Returns "" when they cannot be had.
+    """
+    command = tr.raw.command if tr.raw else ""
+    if "--output-format concise" not in command:
+        return ""
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("VIRTUAL_ENV", "PYTHONHOME", "PYTHONPATH")
+    }
+    cwd = Path(tr.project_path) if tr.project_path else None
+    try:
+        stdout, _, _, _ = _run_command(
+            command.replace("--output-format concise", "--output-format full"),
+            env,
+            None,
+            cwd,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    notes = _full_notes(stdout, file, line, code, tr.project_path)
+    return f"\n\nty's notes on the callee:\n```text\n{notes}\n```" if notes else ""
 
 
 _CUSTOM_FORMAT: dict[str, Callable[[str, int, str], str]] = {
     "call-non-callable": _format_call_non_callable,
     "invalid-argument-type": _format_invalid_argument_type,
     "possibly-missing-submodule": _format_possibly_missing_submodule,
-    "unresolved-import": _format_unresolved_import,
 }
 
 
@@ -207,9 +341,15 @@ class TyParser(AbstractParser):
         code = issue.get("code", "")
         message = issue.get("message", "")
         resolved_file = resolve_path(tr.project_path, file)
+        if code in _IMPORT_CODES and isinstance(line, int):
+            return _format_import(resolved_file, line, code, message, tr.project_path)
         fmt_fn = _CUSTOM_FORMAT.get(code)
         if fmt_fn and isinstance(line, int):
-            return fmt_fn(resolved_file, line, message)
-        return format_issue_header(
-            resolved_file, line, code, message
-        ) + format_source_context(resolved_file, line, count=context_lines)
+            text = fmt_fn(resolved_file, line, message)
+        else:
+            text = format_issue_header(
+                resolved_file, line, code, message
+            ) + format_source_context(resolved_file, line, count=context_lines)
+        if code in _CALL_CODES and isinstance(line, int):
+            text += _callee_notes(tr, resolved_file, line, code)
+        return text

@@ -1,12 +1,15 @@
 [python.compile]
-command = "{python} -m compileall -r 10 -j 8 \"{context_path}\" -x \".*venv|\\.claude{exclude}\""
-exclude_format = "|{dotted_path}[\\\\/]"
+command = "{python} -m compileall -f -r 10 -j 8 \"{context_path}\" -x \".*venv|\\.claude{exclude}\""
+exclude_format = "|(^|[\\\\/]){dotted_path}[\\\\/]"
 use_declared_excludes = true
 parser = "CompileParser"
 order = 1
 warning_threshold = 0.9999
 error_threshold = 0.9999
 cache_invariant = "ast"
+# Compile with the project's Python: syntax such as PEP 758 `except A, B:` depends on the version.
+# -f recompiles every file, so the failure ratio does not depend on stale .pyc files.
+run_in_target_env = true
 
 [python.ruff]
 command = "{python} -m ruff check --output-format concise --no-cache \"{context_path}\" --extend-exclude .claude{exclude}"

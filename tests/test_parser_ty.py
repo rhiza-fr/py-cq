@@ -152,7 +152,7 @@ def test_ty_format_unresolved_import(tmp_path):
     )
     msg = TyParser().format_llm_message(tr)
     assert "mypackage.prepare_data" in msg
-    assert "renamed or deleted" in msg
+    assert "`mypackage` is not installed" in msg
 
 
 def test_ty_format_llm_call_code_no_func_name(tmp_path):

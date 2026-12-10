@@ -1,5 +1,6 @@
 """Tests for execution_engine."""
 
+import os
 import sys
 from unittest.mock import MagicMock, patch
 
@@ -1023,6 +1024,27 @@ def test_build_exclude_str_resolves_against_base(tmp_path):
     )
     assert f" -x {(tmp_path / 'tests' / 'data').resolve().as_posix()}" in result
     assert " -y tests.data" in result
+
+
+def test_compile_exclude_matches_whole_path_components(tmp_path):
+    """Excluding `build` skips build/ and src/build/, not src/rebuild/."""
+    import re
+
+    from py_cq.tool_registry import tool_registry
+
+    fmt = tool_registry["compile"].exclude_format
+    regex = _build_exclude_str(fmt, ["build"], base=tmp_path)
+    if os.name == "nt":  # cmd.exe keeps backslashes as they are
+        hits, misses = (
+            [r"C:\p\build\a.py", r"C:\p\src\build\a.py"],
+            [r"C:\p\rebuild\a.py"],
+        )
+    else:  # sh turns \\ into \ inside the command's double quotes
+        regex = regex.replace("\\\\", "\\")
+        hits, misses = ["build/a.py", "/p/src/build/a.py"], ["/p/rebuild/a.py"]
+    rx = re.compile(".*venv|\\.claude" + regex)
+    assert all(rx.search(p) for p in hits)
+    assert not any(rx.search(p) for p in [*misses, "/p/build_tools/a.py"])
 
 
 def _run_and_capture(cfg, path, excludes=None):

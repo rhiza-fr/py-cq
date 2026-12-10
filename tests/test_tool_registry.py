@@ -84,3 +84,11 @@ def test_pytest_and_coverage_share_one_run():
     assert pytest_cfg.command == coverage_cfg.command
     assert pytest_cfg.extra_deps == coverage_cfg.extra_deps
     assert pytest_cfg.cache_invariant == coverage_cfg.cache_invariant
+
+
+def test_compile_uses_project_python_and_recompiles():
+    """compile runs under the target's Python (syntax is version-dependent) and with -f,
+    so the failure ratio does not depend on which .pyc files are already fresh."""
+    tc = tool_registry["compile"]
+    assert tc.run_in_target_env
+    assert " -f " in tc.command

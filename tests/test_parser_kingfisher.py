@@ -1,6 +1,7 @@
 """Tests for KingfisherParser."""
 
 import json
+import logging
 
 from conftest import raw
 
@@ -94,3 +95,17 @@ def test_kingfisher_format_llm_with_finding(tmp_path):
 def test_kingfisher_format_llm_no_details():
     tr = ToolResult(metrics={"secrets": 0.5}, details={}, raw=RawResult())
     assert "no details" in KingfisherParser().format_llm_message(tr).lower()
+
+
+def test_missing_report_warns_once(caplog, monkeypatch):
+    """A missing kingfisher is reported once per process, not on every check."""
+    import py_cq.parsers.kingfisherparser as kp
+
+    monkeypatch.setattr(kp, "_warned", False)
+    # A CLI test may have raised the "cq" logger's level in this worker.
+    caplog.set_level(logging.WARNING, logger="cq")
+    for _ in range(3):
+        assert KingfisherParser().parse(raw("", return_code=1)).metrics == {}
+    assert (
+        sum("kingfisher produced no report" in r.message for r in caplog.records) == 1
+    )
