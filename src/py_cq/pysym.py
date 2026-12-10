@@ -31,6 +31,8 @@ from importlib.machinery import PathFinder
 from pathlib import Path
 
 MAX_SOURCE_LINES = 40
+# `type X = ...` statements; ast.TypeAlias is new in 3.12 and the target may be older.
+_TYPE_ALIAS = getattr(ast, "TypeAlias", ())
 
 
 class Module:
@@ -143,7 +145,7 @@ def _defined(body: list[ast.stmt]) -> dict[str, ast.stmt]:
                     names[t.id] = node
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             names[node.target.id] = node
-        elif isinstance(node, ast.TypeAlias) and isinstance(
+        elif isinstance(node, _TYPE_ALIAS) and isinstance(
             node.name, ast.Name
         ):  # type X = ...
             names[node.name.id] = node

@@ -1,5 +1,6 @@
 """Running pysym under the target's interpreter: venv layouts and failing subprocesses."""
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -61,6 +62,30 @@ def _fake_run(**result):
 def test_batch_returns_empty_when_the_lookup_fails(tmp_path, monkeypatch, fake):
     monkeypatch.setattr(common.subprocess, "run", fake)
     assert pysym_batch(str(tmp_path), "--lookup", {"x"}) == {}
+
+
+@pytest.mark.parametrize("version", ["3.10", "3.11"])
+def test_pysym_runs_under_older_pythons(tmp_path: Path, version: str):
+    """The target's venv may predate 3.12, where ast.TypeAlias first appeared."""
+    found = subprocess.run(
+        ["uv", "python", "find", "--no-project", version],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if found.returncode:
+        pytest.skip(f"no Python {version} installed")
+    (tmp_path / "mod.py").write_text(
+        "import json\n\n\ndef f(a, b=1): ...\n", encoding="utf-8"
+    )
+    out = subprocess.run(
+        [found.stdout.strip(), "-I", common.pysym.__file__, "--params"],
+        input=json.dumps({"path": [str(tmp_path)], "symbols": ["mod.f", "json.dumps"]}),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert json.loads(out)["mod.f"] == ["a", "b"]
 
 
 def test_batch_with_missing_interpreter(tmp_path: Path, monkeypatch):
