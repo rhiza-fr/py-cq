@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from py_cq.localtypes import RawResult, ToolResult
-from py_cq.parsers.typarser import TyParser
+from py_cq.parsers.typarser import TyParser, uninstalled_optional_note
 
 
 @pytest.fixture
@@ -53,6 +53,50 @@ def test_module_not_installed(project: Path):
     )
     assert "`nosuchpkg_xyz` is not installed in the project's environment" in msg
     assert "add it to the project's dependencies" in msg
+
+
+@pytest.mark.parametrize(
+    ("toml", "flag"),
+    [
+        (
+            '[project.optional-dependencies]\nsrv = ["Nosuchpkg-XYZ>=1"]\n',
+            "--extra srv",
+        ),
+        (
+            '[dependency-groups]\ndev = [{include-group = "x"}, "nosuchpkg_xyz"]\n',
+            "--group dev",
+        ),
+    ],
+)
+def test_module_declared_optional_suggests_uv_sync(project: Path, toml: str, flag: str):
+    (project / "pyproject.toml").write_text(toml, encoding="utf-8")
+    msg = _message(
+        project,
+        "import-not-found",
+        "Cannot resolve imported module `nosuchpkg_xyz.sub`",
+    )
+    assert f"`uv sync {flag}`" in msg
+    assert "Do not move it into the main dependencies" in msg
+    assert "add it to the project's dependencies" not in msg
+
+
+def test_uninstalled_optional_note(project: Path):
+    (project / "pyproject.toml").write_text(
+        '[project.optional-dependencies]\nsrv = ["mcp>=2"]\n', encoding="utf-8"
+    )
+    diag = "Cannot resolve imported module `{}`"
+    details = {
+        "a.py": [
+            {"code": "import-not-found", "message": diag.format("mcp")},
+            {"code": "import-not-found", "message": diag.format("mcp.client")},
+            {"code": "import-not-found", "message": diag.format("other")},
+        ]
+    }
+    note = uninstalled_optional_note(details, str(project))
+    assert note.startswith(
+        "note: ty: 2 imports from uninstalled extras or groups (mcp)."
+    )
+    assert uninstalled_optional_note({"a.py": details["a.py"][2:]}, str(project)) == ""
 
 
 def test_module_present_points_at_ty_environment(project: Path):

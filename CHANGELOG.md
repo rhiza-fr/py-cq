@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `ty` import errors for a module that the project declares as an extra or dependency group, but that is not installed, now tell the LLM to run `uv sync --extra <name>` (or `--group <name>`). The hint told it to add the module to the project's dependencies, which would move an optional extra into the main dependencies. The `cq check` table also prints a note under the table when this happens, so a low `ty` score caused by uninstalled extras is explained.
+
 ## [0.5.0] - 2026-12-10
 
 ### Fixed

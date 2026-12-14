@@ -252,6 +252,14 @@ def check(
     else:
         console.print(f"[bold green]{path_obj.resolve()}[/]")
         console.print(format_as_table(combined, cq._registry, total_s=total_s))
+        from py_cq.parsers.typarser import uninstalled_optional_note
+
+        for tr in tool_results:
+            note = tr.raw.tool_name == "ty" and uninstalled_optional_note(
+                tr.details, str(cq._project_root)
+            )
+            if note:
+                console.print(note, style="yellow", markup=False)
 
     tool_by_name = {tc.name: tc for tc in cq._registry.values()}
     if any(

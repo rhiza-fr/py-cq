@@ -17,6 +17,7 @@ import subprocess  # nosec B404: only for its exception types
 from collections.abc import Callable
 from pathlib import Path
 
+from py_cq.config import load_pyproject
 from py_cq.execution_engine import _run_command
 from py_cq.localtypes import AbstractParser, RawResult, ToolResult
 from py_cq.parsers.common import (
@@ -123,11 +124,66 @@ _NO_NAME_RE = re.compile(r"^Error: no '(.+?)' in (\S+) \((.+?)\)(?:; close: (.+)
 # ty 0.x called a missing module unresolved-import; ty 1.x splits it into
 # import-not-found and missing-module-member.
 _IMPORT_CODES = {"unresolved-import", "import-not-found", "missing-module-member"}
+# The distribution name at the start of a PEP 508 requirement.
+_REQ_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
 def _ticked(names: str) -> str:
     """Return a comma-separated name list with each name in backticks."""
     return ", ".join(f"`{n.strip()}`" for n in names.split(","))
+
+
+def _normalize(name: str) -> str:
+    """Return *name* normalized as PEP 503 does for distribution names."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _declared_optional(module: str, project_path: str) -> str:
+    """Return the `uv sync` flag that installs *module*, if pyproject declares it optionally.
+
+    Looks in ``[project.optional-dependencies]`` and ``[dependency-groups]`` for a
+    requirement whose name matches *module*. Returns "" when none does.
+    """
+    data = load_pyproject(Path(project_path))
+    sections = [
+        ("--extra", data.get("project", {}).get("optional-dependencies", {})),
+        ("--group", data.get("dependency-groups", {})),
+    ]
+    want = _normalize(module)
+    for flag, table in sections:
+        for name, reqs in table.items():
+            for req in reqs:
+                m = isinstance(req, str) and _REQ_NAME_RE.match(req)
+                if m and _normalize(m.group(0)) == want:
+                    return f"{flag} {name}"
+    return ""
+
+
+def uninstalled_optional_note(details: dict, project_root: str) -> str:
+    """Return a one-line note when ty's unresolved imports are declared optional deps.
+
+    Args:
+        details: The ty ``ToolResult.details``, diagnostics keyed by file.
+        project_root: The target project's root, holding its pyproject.toml.
+
+    Returns:
+        The note, or "" when no unresolved import is a declared extra or group.
+    """
+    modules: dict[str, int] = {}
+    for diags in details.values():
+        for d in diags:
+            m = _IMPORT_MODULE_RE.search(d.get("message", ""))
+            if m and d.get("code") in {"import-not-found", "unresolved-import"}:
+                top = m.group(1).split(".")[0]
+                modules[top] = modules.get(top, 0) + 1
+    found = [mod for mod in modules if _declared_optional(mod, project_root)]
+    if not found:
+        return ""
+    count = sum(modules[mod] for mod in found)
+    return (
+        f"note: ty: {count} import{'s' if count > 1 else ''} from uninstalled extras or"
+        f" groups ({', '.join(found)}). Run `uv sync --all-extras --all-groups`."
+    )
 
 
 def _import_diagnosis(symbol: str, project_path: str) -> str:
@@ -140,10 +196,19 @@ def _import_diagnosis(symbol: str, project_path: str) -> str:
         return ""
     first = text.splitlines()[0]
     if first.startswith("Error: no module "):
+        top = symbol.split(".")[0]
+        sync = _declared_optional(top, project_path)
+        if sync:
+            kind = "extra" if sync.startswith("--extra") else "dependency group"
+            return (
+                f"`{top}` is declared in the project's `{sync.split()[1]}` {kind} but"
+                f" is not installed in the project's environment. Install it with"
+                f" `uv sync {sync}` (or `uv sync --all-extras --all-groups`). Do not"
+                " move it into the main dependencies: this is an environment problem,"
+                " not a code defect."
+            )
         close = first.partition("; close: ")[2]
-        note = (
-            f"`{symbol.split('.')[0]}` is not installed in the project's environment."
-        )
+        note = f"`{top}` is not installed in the project's environment."
         if close:
             note += f" Similar module names there: {_ticked(close)}."
         return note + (
