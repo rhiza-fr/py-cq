@@ -63,6 +63,20 @@ def _byte_sig(path: str) -> str:
     return f"{path}:{hashlib.md5(Path(path).read_bytes()).hexdigest()}"  # nosec
 
 
+def _venv_sig(path: str) -> str:
+    """Return the mtimes of the ``site-packages`` dirs in *path*'s ``.venv``.
+
+    Installing, upgrading or removing a package adds or renames entries there,
+    which changes the directory's mtime. ``uv sync --extra`` does this without
+    touching ``uv.lock`` or ``pyproject.toml``.
+    """
+    venv = Path(path) / ".venv"
+    sites = [venv / "Lib" / "site-packages", *venv.glob("lib/python*/site-packages")]
+    return "|".join(
+        f"{site}:{site.stat().st_mtime_ns}" for site in sites if site.is_dir()
+    )
+
+
 def get_sigs(
     path: str,
     *,
@@ -160,6 +174,7 @@ def get_context_hash(
             s = os.stat(path)
             h.update(f"{path}:{s.st_size}:{s.st_mtime}".encode())
     elif os.path.isdir(path):
+        h.update(_venv_sig(path).encode())
         prev = None
         if normalize and index is not None:
             prev = dict(index)

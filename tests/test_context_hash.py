@@ -159,3 +159,15 @@ def test_normalize_index_reuses_unchanged_digests(tmp_path, monkeypatch):
     assert parsed == [str(b)]
     assert set(index) == {str(b)}
     assert h2 == get_context_hash(str(tmp_path), normalize=True)
+
+
+def test_get_context_hash_changes_when_venv_packages_change(tmp_path):
+    """Installing a package into the target's .venv changes both hashes."""
+    (tmp_path / "foo.py").write_text("x = 1")
+    site = tmp_path / ".venv" / "Lib" / "site-packages"
+    site.mkdir(parents=True)
+    os.utime(site, ns=(1_000_000_000, 1_000_000_000))
+    before = [get_context_hash(str(tmp_path), normalize=n) for n in (False, True)]
+    (site / "mcp").mkdir()
+    after = [get_context_hash(str(tmp_path), normalize=n) for n in (False, True)]
+    assert before[0] != after[0] and before[1] != after[1]
