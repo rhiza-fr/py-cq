@@ -757,7 +757,8 @@ def test_format_for_llm_json_has_id_and_file():
     assert result["id"] == "ruff::::src/foo.py::42::E501"
     assert result["file"] == "src/foo.py"
     assert result["project"] is None
-    assert set(result.keys()) == {"id", "file", "project", "message"}
+    assert set(result.keys()) == {"id", "ids", "file", "project", "message"}
+    assert result["ids"] == [result["id"]]
     assert "E501" in result["message"]
 
 
@@ -839,3 +840,54 @@ def test_radon_hal_reports_worst_function_not_worst_file_total():
     )
     assert "src/b.py" in msg
     assert "big" in msg
+
+
+# --- pytest: one issue per failing test ---
+
+
+def _pytest_combined(tests: dict[str, str]):
+    config = ToolConfig(name="pytest", command="", parser_class=PytestParser, order=7)
+    tr = ToolResult(
+        metrics={"tests": 0.5},
+        details={"tests/test_core.py": tests},
+        raw=RawResult(tool_name="pytest"),
+    )
+    return {"pytest": config}, CombinedToolResults(path=".", tool_results=[tr])
+
+
+def test_pytest_limit_details_every_failing_test_in_a_file():
+    registry, combined = _pytest_combined(
+        {"test_a": "FAILED", "test_ok": "PASSED", "test_b": "FAILED"}
+    )
+    msg = format_for_llm(registry, combined, limit=5)
+    assert "tests/test_core.py::test_a" in msg
+    assert "tests/test_core.py::test_b" in msg
+    assert "Please fix these 2 issues." in msg
+    assert "not shown" not in msg
+
+
+def test_pytest_limit_one_lists_the_other_failing_tests():
+    registry, combined = _pytest_combined(
+        {"test_a": "FAILED", "test_b": "FAILED", "test_c": "ERROR"}
+    )
+    msg = format_for_llm(registry, combined)
+    assert "2 more failing test(s), not shown (use `--limit 3` for details)" in msg
+    assert "- `tests/test_core.py::test_b`" in msg
+    assert "- `tests/test_core.py::test_c`" in msg
+
+
+def test_pytest_json_ids_one_per_test():
+    registry, combined = _pytest_combined(
+        {"TestX::test_a": "FAILED", "test_b": "FAILED"}
+    )
+    result = format_for_llm_json(registry, combined, limit=5)
+    assert result["ids"] == [
+        "pytest::::tests/test_core.py::::TestX.test_a",
+        "pytest::::tests/test_core.py::::test_b",
+    ]
+    assert result["id"] == result["ids"][0]
+
+
+def test_pytest_error_status_is_reported():
+    tr = make_tr("pytest", 0.0, {"tests/test_foo.py": {"test_bar": "ERROR"}})
+    assert "test **ERROR**" in PytestParser().format_llm_message(tr)

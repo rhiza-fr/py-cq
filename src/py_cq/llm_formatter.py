@@ -1,5 +1,7 @@
 """Format the most important code quality defect as a markdown prompt for LLM consumption."""
 
+import functools
+import hashlib
 import os
 import sys
 from pathlib import Path
@@ -18,6 +20,7 @@ def _severity(score: float, config: ToolConfig) -> int:
 
 
 _SCORE_KEYS = ("bug_free", "simplicity", "mi")
+_FAILING = ("FAILED", "ERROR")
 
 
 def _worst_score(d: dict) -> float:
@@ -54,11 +57,8 @@ def _single_issue_slices(
                         details={file: [issue]},
                         project_path=tr.project_path,
                     )
-                    if (
-                        _fingerprint_from_slice(
-                            tr.raw.tool_name, candidate, project_root
-                        )
-                        in silence_set
+                    if _silenced(
+                        tr.raw.tool_name, candidate, project_root, silence_set
                     ):
                         continue
                     slices.append(candidate)
@@ -81,21 +81,35 @@ def _single_issue_slices(
 
         items = sorted(tr.details.items(), key=lambda x: _dict_sort_key(x[1]))
         for file, data in items:
-            candidate = ToolResult(
-                raw=tr.raw,
-                metrics=tr.metrics,
-                details={file: data},
-                project_path=tr.project_path,
+            # pytest-style: one slice per failing test, so none hides behind another.
+            failing = (
+                [k for k, v in data.items() if v in _FAILING]
+                if isinstance(data, dict)
+                else []
             )
-            if (
-                _fingerprint_from_slice(tr.raw.tool_name, candidate, project_root)
-                in silence_set
-            ):
-                continue
-            slices.append(candidate)
+            for part in [{k: data[k]} for k in failing] or [data]:
+                candidate = ToolResult(
+                    raw=tr.raw,
+                    metrics=tr.metrics,
+                    details={file: part},
+                    project_path=tr.project_path,
+                )
+                if _silenced(tr.raw.tool_name, candidate, project_root, silence_set):
+                    continue
+                slices.append(candidate)
             if len(slices) >= limit:
                 break
     return slices[:limit] or ([] if silence_set else [tr])
+
+
+def _silenced(
+    tool_name: str, tr: ToolResult, project_root: Path | None, silence: set[str]
+) -> bool:
+    """Return True if the slice's fingerprint, current or legacy, is in silence."""
+    return bool(silence) and any(
+        _fingerprint_from_slice(tool_name, tr, project_root, legacy) in silence
+        for legacy in (False, True)
+    )
 
 
 def _select_top_issue(
@@ -123,11 +137,23 @@ def _select_top_issue(
     )
 
     for candidate in failing:
-        slices = _single_issue_slices(candidate, limit, silence, project_root)
-        if slices:
+        every = _single_issue_slices(candidate, sys.maxsize, silence, project_root)
+        if every:
             config = by_name[candidate.raw.tool_name]
-            return candidate, slices, config, config.parser_class()
+            hidden = [_failing_test_id(s) for s in every[limit:]]
+            hidden = [h for h in hidden if h]
+            return candidate, every[:limit], config, config.parser_class(), hidden
     return None
+
+
+def _failing_test_id(tr: ToolResult) -> str:
+    """Return "file::test" for a single failing-test slice, else ""."""
+    for file, tests in tr.details.items():
+        if isinstance(tests, dict) and len(tests) == 1:
+            name, status = next(iter(tests.items()))
+            if status in _FAILING:
+                return f"{Path(file).as_posix()}::{name}"
+    return ""
 
 
 def _strip_project_root(text: str, project_path: str) -> str:
@@ -145,7 +171,13 @@ def _strip_project_root(text: str, project_path: str) -> str:
 
 
 def _build_message(
-    slices, parser, context_lines: int, limit: int, hint: bool, cq_invocation
+    slices,
+    parser,
+    context_lines: int,
+    limit: int,
+    hint: bool,
+    cq_invocation,
+    hidden: list[str] | None = None,
 ) -> str:
     parts = [
         parser.format_llm_message(s, context_lines=context_lines, limit=limit)
@@ -153,6 +185,13 @@ def _build_message(
     ]
     n = len(parts)
     close = "Please fix only this issue." if n == 1 else f"Please fix these {n} issues."
+    if hidden:
+        # Without this, a reader of one failure can conclude the rest pass.
+        listed = "\n".join(f"- `{h}`" for h in hidden)
+        parts.append(
+            f"{len(hidden)} more failing test(s), not shown"
+            f" (use `--limit {n + len(hidden)}` for details):\n{listed}"
+        )
     body = (
         _strip_project_root(
             "\n\n---\n\n".join(parts), slices[0].raw.project_path if slices else ""
@@ -166,13 +205,47 @@ def _build_message(
     return body
 
 
+def _test_code(test_name: str) -> str:
+    """Return the fingerprint code for a pytest test name."""
+    return test_name.replace("::", ".")
+
+
+@functools.lru_cache(maxsize=256)
+def _source_lines(path: str, _mtime_ns: int) -> tuple[str, ...]:
+    return tuple(Path(path).read_text(encoding="utf-8", errors="replace").splitlines())
+
+
+def _line_anchor(path: Path, line: object) -> str:
+    """Return "h" + a hash of the stripped source line, so edits above it keep the id.
+
+    Falls back to the line number when the line can't be read.
+    """
+    legacy = str(line)
+    try:
+        n = int(legacy)
+        if n < 1:
+            return legacy
+        text = _source_lines(str(path), path.stat().st_mtime_ns)[n - 1]
+    except (ValueError, OSError, IndexError):
+        return legacy
+    return "h" + hashlib.blake2s(text.strip().encode(), digest_size=4).hexdigest()
+
+
 def _fingerprint_from_slice(
-    tool_name: str, tr: ToolResult, project_root: Path | None = None
+    tool_name: str,
+    tr: ToolResult,
+    project_root: Path | None = None,
+    legacy: bool = False,
 ) -> str:
-    """Return fingerprint string for a single-issue ToolResult slice."""
+    """Return fingerprint string for a single-issue ToolResult slice.
+
+    ``legacy`` gives the pre-0.5.1 form, with the line number in place of
+    the line anchor, so older fingerprints still match.
+    """
     root = project_root.resolve() if project_root else None
     project_str = root.as_posix() if root else ""
     for file, issues in tr.details.items():
+        resolved = Path(file)
         if root:
             p = Path(file)
             resolved = (root / p).resolve() if not p.is_absolute() else p.resolve()
@@ -185,15 +258,24 @@ def _fingerprint_from_slice(
         if isinstance(issues, list) and issues:
             first = issues[0]
             line = str(first.get("line", "")) if isinstance(first, dict) else ""
+            if line and not legacy:
+                line = _line_anchor(resolved, line)
             code = first.get("code", "") if isinstance(first, dict) else ""
             fp = Fingerprint(
                 tool=tool_name, project=project_str, path=path_str, line=line, code=code
             )
         elif isinstance(issues, dict):
             str_vals = [v for v in issues.values() if isinstance(v, str)]
-            if str_vals and all(v not in ("FAILED", "ERROR") for v in str_vals):
+            if str_vals and all(v not in _FAILING for v in str_vals):
                 continue
-            fp = Fingerprint(tool=tool_name, project=project_str, path=path_str)
+            # A single-test slice is identified by its test name; "::" would
+            # split the fingerprint, so class tests use pytest's "Class.test".
+            code = (
+                _test_code(next(iter(issues))) if len(issues) == 1 and str_vals else ""
+            )
+            fp = Fingerprint(
+                tool=tool_name, project=project_str, path=path_str, code=code
+            )
         else:
             fp = Fingerprint(tool=tool_name, project=project_str, path="")
         return str(fp)
@@ -216,8 +298,10 @@ def format_for_llm(
     )
     if result is None:
         return f"# No issues found\n\nOverall score: **{combined.score:.3f} / 1.0**"
-    _, slices, _, parser = result
-    return _build_message(slices, parser, context_lines, limit, hint, cq_invocation)
+    _, slices, _, parser, hidden = result
+    return _build_message(
+        slices, parser, context_lines, limit, hint, cq_invocation, hidden
+    )
 
 
 def format_for_llm_json(
@@ -230,7 +314,10 @@ def format_for_llm_json(
     silence: list[str] | None = None,
     project_root: Path | None = None,
 ) -> dict:
-    """Like format_for_llm but returns a dict with id, file, project, and message for automation use."""
+    """Like format_for_llm but returns a dict with id, ids, file, project, and message for automation use.
+
+    ``id`` is the first issue's fingerprint; ``ids`` has one per issue shown (``limit``).
+    """
     message = format_for_llm(
         tool_configs,
         combined,
@@ -246,9 +333,18 @@ def format_for_llm_json(
         tool_configs, combined, limit, silence or [], project_root
     )
     if result is None:
-        return {"id": None, "file": None, "project": project, "message": message}
-    worst, slices, _, _ = result
-    issue_id = _fingerprint_from_slice(worst.raw.tool_name, slices[0], project_root)
+        return {
+            "id": None,
+            "ids": [],
+            "file": None,
+            "project": project,
+            "message": message,
+        }
+    worst, slices, _, _, _ = result
+    ids = [
+        _fingerprint_from_slice(worst.raw.tool_name, s, project_root) for s in slices
+    ]
+    issue_id = ids[0]
     raw_file = next(iter(slices[0].details), "")
     if project_root and raw_file:
         try:
@@ -259,4 +355,10 @@ def format_for_llm_json(
             file = Path(raw_file).as_posix() or None
     else:
         file = Path(raw_file).as_posix() or None
-    return {"id": issue_id, "file": file, "project": project, "message": message}
+    return {
+        "id": issue_id,
+        "ids": ids,
+        "file": file,
+        "project": project,
+        "message": message,
+    }

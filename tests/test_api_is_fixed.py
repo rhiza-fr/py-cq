@@ -118,7 +118,7 @@ def test_pytest_fingerprint_fixed_when_only_other_file_fails(tmp_path, fake_run)
     )
     cq = CQ(root, only=["pytest"])
     fp = cq.check_llm_json()["id"]
-    assert fp == f"pytest::{root.resolve().as_posix()}::tests/test_a.py"
+    assert fp == f"pytest::{root.resolve().as_posix()}::tests/test_a.py::::t1"
     assert cq.is_fixed(fp) is False
     results["pytest"] = _tr(
         "pytest",
@@ -142,7 +142,8 @@ def test_line_fingerprint_still_present_and_fixed(tmp_path, fake_run):
     results["ruff"] = _tr("ruff", root, {"lint": 0.1}, {"m.py": [issue]})
     cq = CQ(root, only=["ruff"])
     fp = cq.check_llm_json()["id"]
-    assert fp == f"ruff::{root.resolve().as_posix()}::m.py::1::F401"
+    assert fp.startswith(f"ruff::{root.resolve().as_posix()}::m.py::h")
+    assert fp.endswith("::F401")
     assert cq.is_fixed(fp) is False
     assert Path(calls[-1]["path"]).resolve() == src.resolve()  # fast single-file path
     results["ruff"] = _tr("ruff", root, {"lint": 1.0}, {})
@@ -178,3 +179,72 @@ def test_file_scoped_cq_rechecks_the_same_file(tmp_path, fake_run):
     calls.clear()
     assert cq.is_fixed(fp) is False
     assert Path(calls[-1]["path"]).resolve() == target.resolve()
+
+
+def test_pytest_test_fingerprint_tracks_one_test(tmp_path, fake_run):
+    results, _ = fake_run
+    root = _project(tmp_path)
+    r = root.as_posix()
+    results["pytest"] = _tr(
+        "pytest",
+        root,
+        {"pass_rate": 0.0},
+        {f"{r}/tests/test_a.py": {"t1": "FAILED", "t2": "FAILED"}},
+    )
+    cq = CQ(root, only=["pytest"])
+    ids = cq.check_llm_json(limit=5)["ids"]
+    base = f"pytest::{root.resolve().as_posix()}::tests/test_a.py"
+    assert ids == [f"{base}::::t1", f"{base}::::t2"]
+    results["pytest"] = _tr(
+        "pytest",
+        root,
+        {"pass_rate": 0.5},
+        {f"{r}/tests/test_a.py": {"t1": "PASSED", "t2": "FAILED"}},
+    )
+    assert cq.is_fixed(ids[0]) is True
+    assert cq.is_fixed(ids[1]) is False
+    assert cq.is_fixed(base) is False  # file-level: t2 still fails
+
+
+def _ruff(root: Path, line: int) -> ToolResult:
+    issue = {"line": line, "code": "F401", "message": "unused"}
+    return _tr("ruff", root, {"lint": 0.1}, {"m.py": [issue]})
+
+
+def test_line_fingerprint_survives_line_shift(tmp_path, fake_run):
+    results, _ = fake_run
+    root = _project(tmp_path)
+    src = root / "m.py"
+    src.write_text("import os\n", encoding="utf-8")
+    results["ruff"] = _ruff(root, 1)
+    cq = CQ(root, only=["ruff"])
+    fp = cq.check_llm_json()["id"]
+    src.write_text("import sys\nimport os\n", encoding="utf-8")
+    results["ruff"] = _ruff(root, 2)
+    assert cq.is_fixed(fp) is False
+    assert cq.check_llm_json()["id"] == fp
+
+
+def test_line_fingerprint_fixed_when_flagged_line_changes(tmp_path, fake_run):
+    results, _ = fake_run
+    root = _project(tmp_path)
+    src = root / "m.py"
+    src.write_text("import os\n", encoding="utf-8")
+    results["ruff"] = _ruff(root, 1)
+    cq = CQ(root, only=["ruff"])
+    fp = cq.check_llm_json()["id"]
+    src.write_text("import sys\n", encoding="utf-8")  # a different unused import
+    assert cq.is_fixed(fp) is True
+
+
+def test_legacy_line_number_fingerprint_still_accepted(tmp_path, fake_run):
+    results, _ = fake_run
+    root = _project(tmp_path)
+    (root / "m.py").write_text("import os\n", encoding="utf-8")
+    results["ruff"] = _ruff(root, 1)
+    cq = CQ(root, only=["ruff"])
+    legacy = f"ruff::{root.resolve().as_posix()}::m.py::1::F401"
+    assert cq.is_fixed(legacy) is False
+    assert cq.check_llm_json(silence=[legacy])["id"] is None
+    results["ruff"] = _tr("ruff", root, {"lint": 1.0}, {})
+    assert cq.is_fixed(legacy) is True

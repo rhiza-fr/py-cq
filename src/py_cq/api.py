@@ -8,8 +8,10 @@ from pathlib import Path
 from py_cq.config import load_user_config
 from py_cq.execution_engine import _cache, run_tools
 from py_cq.llm_formatter import (
+    _FAILING,
     _fingerprint_from_slice,
     _single_issue_slices,
+    _test_code,
     format_for_llm_json,
 )
 from py_cq.localtypes import CombinedToolResults, Fingerprint, ToolConfig, ToolResult
@@ -217,7 +219,10 @@ class CQ:
     def is_fixed(self, fingerprint: str) -> bool:
         """Return True if the fingerprinted issue is no longer present.
 
-        Fingerprint format: ``tool::project::path[::line[::code]]``  (as returned by check_llm_json["id"])
+        Fingerprint format: ``tool::project::path[::line[::code]]``  (as returned by check_llm_json["id"]).
+        ``line`` is an anchor on the flagged line's text (``h`` + 8 hex digits), so
+        edits elsewhere in the file don't make the issue look fixed; a plain line
+        number (fingerprints from before 0.5.1) is still accepted.
 
         Uses the fingerprint project's config (thresholds, excludes, user
         tools), so it agrees with check_llm_json over the same scope.
@@ -234,7 +239,7 @@ class CQ:
         if tc is None:
             raise ValueError(f"Unknown tool: {fp.tool!r}")
 
-        if fp.code and fp.path:
+        if fp.code and fp.line and fp.path:
             # Specific issue: target only the affected file for a fast re-check
             file_path = Path(fp.path)
             if not file_path.is_absolute():
@@ -259,28 +264,41 @@ class CQ:
 
         tr = tool_results[0]
 
-        if not fp.code:
-            if not tr.metrics:
-                return False
-            if min(tr.metrics.values()) >= tc.warning_threshold:
-                return True
-            reported = {
-                _fingerprint_from_slice(fp.tool, s, self._project_root)
-                for s in _single_issue_slices(
-                    tr, sys.maxsize, project_root=self._project_root
-                )
-            }
-            return fingerprint not in reported
-
         def _file_matches(detail_file: str) -> bool:
             p = Path(detail_file).as_posix()
             t = Path(fp.path).as_posix()
             return p == t or p.endswith(f"/{t}") or t.endswith(f"/{p}")
 
-        still_present = any(
-            str(i.get("line", "")) == fp.line and i.get("code") == fp.code
-            for f, issues in tr.details.items()
-            if _file_matches(f) and isinstance(issues, list)
-            for i in issues
-        )
-        return not still_present
+        slices = _single_issue_slices(tr, sys.maxsize, project_root=self._project_root)
+
+        def _line_issue_gone() -> bool:
+            # Recompute every reported issue's id; legacy ids carry a line number.
+            legacy = not fp.line.startswith("h")
+            return fingerprint not in {
+                _fingerprint_from_slice(fp.tool, s, self._project_root, legacy)
+                for s in slices
+            }
+
+        if fp.line and fp.code:
+            return _line_issue_gone()
+        if fp.code:
+            # One pytest test: present while it still fails or errors.
+            return not any(
+                _test_code(name) == fp.code and status in _FAILING
+                for f, tests in tr.details.items()
+                if _file_matches(f) and isinstance(tests, dict)
+                for name, status in tests.items()
+            )
+        if not tr.metrics:
+            return False
+        if min(tr.metrics.values()) >= tc.warning_threshold:
+            return True
+        if fp.line:
+            return _line_issue_gone()
+        # A file-level fingerprint covers every issue reported in that file.
+        return fp.path not in {
+            Fingerprint.from_string(
+                _fingerprint_from_slice(fp.tool, s, self._project_root)
+            ).path
+            for s in slices
+        }

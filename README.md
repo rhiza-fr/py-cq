@@ -246,7 +246,8 @@ cq check . -o llm-json
 
 ```json
 {
-  "id": "ruff::my-project::src/foo.py::42::E501",
+  "id": "ruff::/home/user/my-project::src/foo.py::h3f2a91c0::E501",
+  "ids": ["ruff::/home/user/my-project::src/foo.py::h3f2a91c0::E501"],
   "file": "src/foo.py",
   "project": "/home/user/my-project",
   "message": "..."
@@ -255,8 +256,12 @@ cq check . -o llm-json
 
 ```bash
 # After fixing, verify only that issue (fast: reruns one tool on one file)
-cq is-fixed "ruff::my-project::src/foo.py::42::E501"
+cq is-fixed "ruff::/home/user/my-project::src/foo.py::h3f2a91c0::E501"
 ```
+
+The `h…` part anchors the issue to the text of the flagged line, not its number, so edits elsewhere in the file don't make it look fixed. Changing the flagged line itself counts as a fix if the tool no longer reports that code on the new text. Fingerprints from before 0.5.1, with a line number there, are still accepted by `cq is-fixed` and `--silence`.
+
+With `--limit N`, `ids` holds one fingerprint per issue shown; `id` is the first. A failing pytest test has its own fingerprint (`pytest::my-project::tests/test_core.py::::test_parse`; a class test is `TestX.test_parse`), and is fixed once that test passes, whatever other tests do.
 
 This is most useful in automation: fix an issue, confirm it's gone, then fetch the next one. It only verifies that the original issue is gone. A full `cq check` is still needed to catch regressions, assuming you have sufficient tests.
 
@@ -286,7 +291,7 @@ print(combined.tool_results)   # list[ToolResult]
 
 # dict: top defect as JSON, equivalent to -o llm-json
 issue = cq.check_llm_json()
-issue["id"]       # fingerprint: "ruff::project::src/foo.py::42::E501"
+issue["id"]       # fingerprint: "ruff::/path/to/project::src/foo.py::h3f2a91c0::E501"
 issue["file"]     # "src/foo.py"
 issue["message"]  # markdown prompt ready to send to an LLM
 issue["project"]  # absolute project root path

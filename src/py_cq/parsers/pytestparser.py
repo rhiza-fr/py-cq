@@ -17,7 +17,10 @@ from py_cq.localtypes import AbstractParser, RawResult, ToolResult
 
 @functools.lru_cache(maxsize=64)
 def _section_pattern(test_name: str) -> _re.Pattern:
-    return _re.compile(rf"_{{4,}}\s+{_re.escape(test_name)}\s+_{{4,}}")
+    # Failures are titled "test_x"; fixture errors "ERROR at setup of test_x".
+    return _re.compile(
+        rf"_{{4,}}\s+(?:ERROR at \w+ of )?{_re.escape(test_name)}\s+_{{4,}}"
+    )
 
 
 def _target_dir(command: str) -> str:
@@ -232,9 +235,9 @@ class PytestParser(AbstractParser):
             if not isinstance(tests, dict):
                 continue
             for test_name, status in tests.items():
-                if status != "FAILED":
+                if status not in ("FAILED", "ERROR"):
                     continue
-                header = f"`{file}::{test_name}` - test **FAILED**"
+                header = f"`{file}::{test_name}` - test **{status}**"
                 bare_name = test_name.split("[")[0].split("::")[-1]
                 # pytest titles a class test's failure section "Class.test".
                 section_name = test_name.replace("::", ".")
