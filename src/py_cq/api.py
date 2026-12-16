@@ -157,7 +157,11 @@ class CQ:
             _cache.clear()
 
     def raw(
-        self, *, early_exit: bool = False, order: str = "severity"
+        self,
+        *,
+        early_exit: bool = False,
+        order: str = "severity",
+        min_severity: str = "warning",
     ) -> list[ToolResult]:
         """Run all tools and return parsed results before aggregation."""
         return run_tools(
@@ -167,6 +171,7 @@ class CQ:
             early_exit=early_exit,
             order=order,
             excludes=self._excludes,
+            min_severity=min_severity,
         )
 
     def check(self) -> CombinedToolResults:
@@ -180,16 +185,18 @@ class CQ:
         silence: list[str] | None = None,
         hint: bool = False,
         order: str = "severity",
+        min_severity: str = "warning",
     ) -> dict:
         """Return the top defect as a dict with keys: id, file, project, message.
 
         Stops running tools after the first issue (early_exit) for speed.
         ``order="phase"`` selects the first issue of the earliest non-clean
         phase (dependency order); ``"severity"`` (default) selects the most
-        severe issue first.
+        severe issue first. ``min_severity`` ("error", "warning" or "all")
+        is the lowest severity reported.
         """
         _silence = silence or []
-        results = self.raw(early_exit=True, order=order)
+        results = self.raw(early_exit=True, order=order, min_severity=min_severity)
         combined = aggregate_metrics(str(self.path), results)
         issue = format_for_llm_json(
             self._registry,
@@ -199,11 +206,12 @@ class CQ:
             limit=limit,
             silence=_silence,
             project_root=self._project_root,
+            min_severity=min_severity,
         )
         if issue.get("id") is None and _silence:
             # Early-exit stopped at a phase whose only issues are silenced.
             # Re-run all tools to surface issues in later phases.
-            results = self.raw(early_exit=False, order=order)
+            results = self.raw(early_exit=False, order=order, min_severity=min_severity)
             combined = aggregate_metrics(str(self.path), results)
             issue = format_for_llm_json(
                 self._registry,
@@ -213,10 +221,11 @@ class CQ:
                 limit=limit,
                 silence=_silence,
                 project_root=self._project_root,
+                min_severity=min_severity,
             )
         return issue
 
-    def is_fixed(self, fingerprint: str) -> bool:
+    def is_fixed(self, fingerprint: str, min_severity: str = "warning") -> bool:
         """Return True if the fingerprinted issue is no longer present.
 
         Fingerprint format: ``tool::project::path[::line[::code]]``  (as returned by check_llm_json["id"]).
@@ -225,7 +234,9 @@ class CQ:
         number (fingerprints from before 0.5.1) is still accepted.
 
         Uses the fingerprint project's config (thresholds, excludes, user
-        tools), so it agrees with check_llm_json over the same scope.
+        tools), so it agrees with check_llm_json over the same scope. Pass the
+        same ``min_severity`` as check_llm_json: a file- or tool-level issue
+        counts as fixed once the tool's score is no longer reportable at it.
         """
         fp = Fingerprint.from_string(fingerprint)
         if not fp.tool:
@@ -234,7 +245,9 @@ class CQ:
             )
         project = Path(fp.project) if fp.project else None
         if project and project.is_dir() and project.resolve() != self._project_root:
-            return CQ(project, workers=self._workers).is_fixed(fingerprint)
+            return CQ(project, workers=self._workers).is_fixed(
+                fingerprint, min_severity
+            )
         tc = self._tools.get(fp.tool)
         if tc is None:
             raise ValueError(f"Unknown tool: {fp.tool!r}")
@@ -291,7 +304,7 @@ class CQ:
             )
         if not tr.metrics:
             return False
-        if min(tr.metrics.values()) >= tc.warning_threshold:
+        if min(tr.metrics.values()) >= tc.report_threshold(min_severity):
             return True
         if fp.line:
             return _line_issue_gone()

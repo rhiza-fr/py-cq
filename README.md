@@ -84,11 +84,13 @@ cq check . --exclude demo  # Exclude paths from all tools
 cq check . -o llm --limit 3              # Show the top 3 issues instead of 1
 cq check . -o llm -s src/foo.py:42:E501  # Silence one issue (or a whole file: -s src/foo.py)
 cq check . -o llm --order phase          # Fix in tool order (syntax, lint, types, ...) instead of most severe first
+cq check . -o llm --min-severity all     # Also report tools that pass their warning threshold (error, warning, all)
 cq check . -o llm --hint   # Append "run cq again to verify" (for human workflows)
 cq check . --workers 1     # Run sequentially if you like things slow
 cq check . --clear-cache   # Clear cached results before running (rarely needed)
 cq config                  # Show the effective tools and thresholds for this project
 cq is-fixed <fingerprint>  # Check whether a specific issue has been resolved
+cq is-fixed <fingerprint> --min-severity all  # Same, for an issue found with --min-severity all
 ```
 
 **Exit codes:** `cq check` exits with code `1` if any tool metric falls below its `error_threshold`, so it works as a CI gate:

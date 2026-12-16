@@ -118,6 +118,7 @@ def _select_top_issue(
     limit: int,
     silence: list[str],
     project_root: Path | None = None,
+    min_severity: str = "warning",
 ):
     """Return (worst, slices, config, parser) for the top failing tool, or None if all pass."""
     by_name = {tc.name: tc for tc in tool_configs.values()}
@@ -127,7 +128,7 @@ def _select_top_issue(
             for tr in combined.tool_results
             if tr.metrics
             and (cfg := by_name.get(tr.raw.tool_name))
-            and min(tr.metrics.values()) < cfg.warning_threshold
+            and min(tr.metrics.values()) < cfg.report_threshold(min_severity)
         ],
         key=lambda tr: (
             _severity(min(tr.metrics.values()), by_name[tr.raw.tool_name]),
@@ -291,10 +292,11 @@ def format_for_llm(
     limit: int = 1,
     silence: list[str] | None = None,
     project_root: Path | None = None,
+    min_severity: str = "warning",
 ) -> str:
     """Return a markdown prompt describing the top `limit` defects from the worst-scoring tool."""
     result = _select_top_issue(
-        tool_configs, combined, limit, silence or [], project_root
+        tool_configs, combined, limit, silence or [], project_root, min_severity
     )
     if result is None:
         return f"# No issues found\n\nOverall score: **{combined.score:.3f} / 1.0**"
@@ -313,6 +315,7 @@ def format_for_llm_json(
     limit: int = 1,
     silence: list[str] | None = None,
     project_root: Path | None = None,
+    min_severity: str = "warning",
 ) -> dict:
     """Like format_for_llm but returns a dict with id, ids, file, project, and message for automation use.
 
@@ -327,10 +330,11 @@ def format_for_llm_json(
         limit,
         silence,
         project_root,
+        min_severity,
     )
     project = project_root.as_posix() if project_root else None
     result = _select_top_issue(
-        tool_configs, combined, limit, silence or [], project_root
+        tool_configs, combined, limit, silence or [], project_root, min_severity
     )
     if result is None:
         return {

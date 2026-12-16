@@ -891,3 +891,56 @@ def test_pytest_json_ids_one_per_test():
 def test_pytest_error_status_is_reported():
     tr = make_tr("pytest", 0.0, {"tests/test_foo.py": {"test_bar": "ERROR"}})
     assert "test **ERROR**" in PytestParser().format_llm_message(tr)
+
+
+# --- min_severity ---
+
+
+@pytest.mark.parametrize(
+    "min_severity,expected",
+    [("error", 0.5), ("warning", 0.7), ("all", 1.0)],
+)
+def test_report_threshold(min_severity, expected):
+    """report_threshold maps each min_severity to the score below which issues are reported."""
+    assert make_config("tool", 1).report_threshold(min_severity) == expected
+
+
+def test_min_severity_warning_ignores_ok_tool():
+    """By default a tool at or above its warning threshold is not reported."""
+    registry = make_registry(make_config("ruff", 3))
+    combined = make_combined([make_tr("ruff", 0.9)])
+    assert "No issues found" in format_for_llm(registry, combined)
+
+
+def test_min_severity_all_reports_ok_tool():
+    """min_severity="all" reports a tool that passes its warning threshold but is below 1.0."""
+    registry = make_registry(make_config("ruff", 3))
+    combined = make_combined([make_tr("ruff", 0.9)])
+    result = format_for_llm(registry, combined, min_severity="all")
+    assert "0.900" in result
+    assert "No issues found" not in result
+
+
+def test_min_severity_all_skips_perfect_tool():
+    """min_severity="all" still treats a perfect score as clean."""
+    registry = make_registry(make_config("ruff", 3))
+    combined = make_combined([make_tr("ruff", 1.0)])
+    assert "No issues found" in format_for_llm(registry, combined, min_severity="all")
+
+
+def test_min_severity_all_keeps_severity_ranking():
+    """Under "all", a warning-tier tool still beats an earlier ok-tier tool."""
+    registry = make_registry(make_config("compile", 1), make_config("ruff", 3))
+    combined = make_combined([make_tr("compile", 0.9), make_tr("ruff", 0.6)])
+    result = format_for_llm(registry, combined, min_severity="all")
+    assert "0.600" in result
+    assert "0.900" not in result
+
+
+def test_min_severity_error_ignores_warning_tool():
+    """min_severity="error" reports only tools below their error threshold."""
+    registry = make_registry(make_config("ruff", 3))
+    combined = make_combined([make_tr("ruff", 0.6)])
+    assert "No issues found" in format_for_llm(registry, combined, min_severity="error")
+    result = format_for_llm_json(registry, combined, min_severity="error")
+    assert result["id"] is None

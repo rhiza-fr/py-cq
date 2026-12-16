@@ -74,6 +74,14 @@ class OrderMode(str, Enum):
     PHASE = "phase"
 
 
+class MinSeverity(str, Enum):
+    """Lowest severity reported by -o llm/llm-json."""
+
+    ERROR = "error"
+    WARNING = "warning"
+    ALL = "all"
+
+
 def _version_callback(value: bool) -> None:
     if not value:
         return
@@ -171,6 +179,11 @@ def check(
         "--order",
         help="Issue selection order for -o llm/llm-json: severity (most severe first) or phase (first non-clean phase, in dependency order)",
     ),
+    min_severity: MinSeverity = typer.Option(  # noqa: B008
+        MinSeverity.WARNING,
+        "--min-severity",
+        help="Lowest severity reported by -o llm/llm-json: error, warning, or all (any score below 1.0). Does not change the exit code",
+    ),
 ):
     """Feed the results from 14 code quality tools to an LLM. Try: cq check . -o llm"""  # --help
     path_obj = Path(path)
@@ -210,7 +223,9 @@ def check(
 
     is_llm = output in (OutputMode.LLM, OutputMode.LLM_JSON)
     t0 = time.perf_counter()
-    tool_results = cq.raw(early_exit=is_llm, order=order.value)
+    tool_results = cq.raw(
+        early_exit=is_llm, order=order.value, min_severity=min_severity.value
+    )
     total_s = time.perf_counter() - t0
     combined = aggregate_metrics(path, tool_results)
 
@@ -231,6 +246,7 @@ def check(
                 hint=hint,
                 limit=limit,
                 silence=silence,
+                min_severity=min_severity.value,
             )
         )
     elif output == OutputMode.LLM_JSON:
@@ -246,6 +262,7 @@ def check(
                     limit=limit,
                     silence=silence,
                     project_root=cq._project_root,
+                    min_severity=min_severity.value,
                 )
             )
         )
@@ -416,11 +433,16 @@ def is_fixed(
         ...,
         help="Fingerprint from -o llm-json output (tool::project::path[::line[::code]])",
     ),
+    min_severity: MinSeverity = typer.Option(  # noqa: B008
+        MinSeverity.WARNING,
+        "--min-severity",
+        help="Severity the fingerprint was reported at by cq check (error, warning, all)",
+    ),
 ) -> None:
     """Return True if the fingerprinted issue is no longer present."""
     try:
         cq = CQ(".")
-        fixed = cq.is_fixed(fingerprint)
+        fixed = cq.is_fixed(fingerprint, min_severity.value)
     except ValueError as e:
         raise typer.BadParameter(str(e))
 

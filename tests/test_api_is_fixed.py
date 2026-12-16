@@ -75,6 +75,21 @@ def test_file_fingerprint_fixed_once_tool_passes(tmp_path, fake_run):
     assert cq.is_fixed(fp) is True
 
 
+def test_file_fingerprint_reported_under_min_severity_all(tmp_path, fake_run):
+    """A file issue found only with min_severity="all" stays unfixed at that severity."""
+    results, _ = fake_run
+    root = _project(tmp_path)  # built-in radon-cc warning 0.6: 0.958 passes
+    results["radon-cc"] = _radon(root)
+    cq = CQ(root, only=["radon-cc"])
+    assert cq.check_llm_json()["id"] is None
+    fp = cq.check_llm_json(min_severity="all")["id"]
+    assert fp == f"radon-cc::{root.resolve().as_posix()}::src/pricing.py"
+    assert cq.is_fixed(fp) is True  # not reportable at the default severity
+    assert cq.is_fixed(fp, min_severity="all") is False
+    results["radon-cc"] = _tr("radon-cc", root, {"simplicity": 1.0}, {})
+    assert cq.is_fixed(fp, min_severity="all") is True
+
+
 def test_project_thresholds_apply_when_cq_built_elsewhere(tmp_path, fake_run):
     """The CLI builds CQ('.'): the fingerprint's project config must still apply."""
     results, _ = fake_run

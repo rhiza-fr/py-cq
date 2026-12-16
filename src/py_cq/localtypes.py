@@ -69,6 +69,18 @@ class ToolConfig:
         False  # Also exclude paths the project excludes from ruff/black
     )
 
+    def report_threshold(self, min_severity: str = "warning") -> float:
+        """Return the score below which this tool's issues are reported at *min_severity*.
+
+        "error" reports only scores below error_threshold, "warning" (default)
+        below warning_threshold, and "all" anything short of a perfect 1.0.
+        """
+        return {
+            "error": self.error_threshold,
+            "warning": self.warning_threshold,
+            "all": 1.0,
+        }[min_severity]
+
 
 @dataclass
 class RawResult:

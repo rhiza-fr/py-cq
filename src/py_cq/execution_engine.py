@@ -556,6 +556,7 @@ def run_tools(
     order: str = "severity",
     excludes: list[str] | None = None,
     project_root: str | None = None,
+    min_severity: str = "warning",
 ) -> list[ToolResult]:
     """Run multiple tools and return their parsed results.
 
@@ -670,11 +671,11 @@ def run_tools(
                     log.warning(f"Early exit: skipped {n_skipped} tool(s): {remaining}")
                 break
             _, tr = prioritized[-1]
-            # order="phase" stops at the first phase with *any* finding (not
-            # clean), so phase order is absolute and independent of error/warning
-            # threshold tuning; "severity" stops at the first error.
+            # order="phase" stops at the first phase with a reportable finding
+            # (at or above min_severity), so phase order is absolute; "severity"
+            # stops at the first error, which outranks anything later.
             threshold = (
-                tool_config.warning_threshold
+                tool_config.report_threshold(min_severity)
                 if order == "phase"
                 else tool_config.error_threshold
             )

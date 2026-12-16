@@ -1153,3 +1153,38 @@ def test_run_tool_removes_per_process_coverage_files(tmp_path):
         result = run_tool(cfg, str(tmp_path))
     data_file = Path(result.stdout.strip())
     assert not list(data_file.parent.glob(f"{data_file.name}*"))
+
+
+@pytest.mark.parametrize(
+    "min_severity,scores,expected_called",
+    [
+        # warning floor: stops at the first tool below warning_threshold (0.7)
+        ("warning", (0.9, 0.6, 1.0), ["first", "second"]),
+        # error floor: a warning-level tool is not reportable, so keep going
+        ("error", (0.9, 0.6, 0.4), ["first", "second", "third"]),
+        # all: any score below 1.0 is reportable
+        ("all", (0.9, 0.6, 1.0), ["first"]),
+    ],
+)
+def test_run_tools_phase_early_exit_follows_min_severity(
+    min_severity, scores, expected_called
+):
+    """With order="phase", early exit stops at the first phase reportable at min_severity."""
+    configs = [
+        _fake_config_with_score(name, order=i, score=s)
+        for i, (name, s) in enumerate(zip(("first", "second", "third"), scores), 1)
+    ]
+    called = []
+
+    def fake_run_tool(
+        config, path, excludes=None, *, precomputed_hash=None, project_tag=None
+    ):
+        called.append(config.name)
+        return RawResult(tool_name=config.name, stdout="")
+
+    with patch("py_cq.execution_engine.run_tool", side_effect=fake_run_tool):
+        run_tools(
+            configs, ".", early_exit=True, order="phase", min_severity=min_severity
+        )
+
+    assert called == expected_called
