@@ -252,8 +252,9 @@ class CQ:
         if tc is None:
             raise ValueError(f"Unknown tool: {fp.tool!r}")
 
-        if fp.code and fp.line and fp.path:
-            # Specific issue: target only the affected file for a fast re-check
+        if fp.code and fp.line and fp.path and not tc.skip_for_file:
+            # Specific issue: target only the affected file for a fast re-check.
+            # Tools that skip single files (pytest, coverage) need the project.
             file_path = Path(fp.path)
             if not file_path.is_absolute():
                 base = Path(fp.project) if fp.project else self._project_root

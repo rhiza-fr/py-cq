@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- `cq is-fixed` no longer reports FIXED for a coverage fingerprint of a function (`coverage::<project>::<file>::h…::<function>`) that is still uncovered. It re-ran coverage on that one file, which runs no tests, so the function looked covered. Tools that only run on a whole project (pytest, coverage) are now re-checked on the project.
 - `ty` import errors for a module that the project declares as an extra or dependency group, but that is not installed, now tell the LLM to run `uv sync --extra <name>` (or `--group <name>`). The hint told it to add the module to the project's dependencies, which would move an optional extra into the main dependencies. The `cq check` table also prints a note under the table when this happens, so a low `ty` score caused by uninstalled extras is explained.
 - Cached results are now invalidated when packages are installed into or removed from the target's `.venv`. `uv sync --all-extras` changes neither `pyproject.toml` nor `uv.lock`, so cq kept replaying tool output from before the sync until `--clear-cache`.
 - `-o llm` and `-o llm-json` report each failing pytest test as its own issue. A test file counted as one issue that detailed only its first failure, so `--limit 5` still showed one failure and the rest went unseen. When `--limit` cuts failing tests, the message now lists the ones not shown. Tests that error in a fixture are reported as `ERROR` with their output instead of a 30-line tail.

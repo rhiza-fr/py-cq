@@ -90,6 +90,17 @@ def test_file_fingerprint_reported_under_min_severity_all(tmp_path, fake_run):
     assert cq.is_fixed(fp, min_severity="all") is True
 
 
+def test_line_fingerprint_of_project_only_tool_rechecks_project(tmp_path, fake_run):
+    """A skip_for_file tool (coverage) can't re-check one file: it would read as fixed."""
+    results, calls = fake_run
+    root = _project(tmp_path)
+    results["coverage"] = _tr("coverage", root, {"coverage": 0.8}, {})
+    cq = CQ(root, only=["coverage"])
+    fp = f"coverage::{root.resolve().as_posix()}::src/m.py::h5a4899e7::helper"
+    cq.is_fixed(fp, min_severity="all")
+    assert calls[-1]["path"] == str(root)
+
+
 def test_project_thresholds_apply_when_cq_built_elsewhere(tmp_path, fake_run):
     """The CLI builds CQ('.'): the fingerprint's project config must still apply."""
     results, _ = fake_run
