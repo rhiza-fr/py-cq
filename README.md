@@ -261,7 +261,7 @@ cq check . -o llm-json
 cq is-fixed "ruff::/home/user/my-project::src/foo.py::h3f2a91c0::E501"
 ```
 
-The `h…` part anchors the issue to the text of the flagged line, not its number, so edits elsewhere in the file don't make it look fixed. Changing the flagged line itself counts as a fix if the tool no longer reports that code on the new text. Fingerprints from before 0.5.1, with a line number there, are still accepted by `cq is-fixed` and `--silence`.
+The `h…` part anchors the issue to the text of the flagged line, not its number, so edits elsewhere in the file don't make it look fixed. Changing the flagged line itself always counts as a fix, even if the tool still reports the new text: that is a new issue with a new fingerprint, which the next `cq check` shows. Identical flagged lines in one file share a fingerprint, which is fixed once none of them is reported. Fingerprints from before 0.5.1, with a line number there, are still accepted by `cq is-fixed` and `--silence`.
 
 With `--limit N`, `ids` holds one fingerprint per issue shown; `id` is the first. A failing pytest test has its own fingerprint (`pytest::my-project::tests/test_core.py::::test_parse`; a class test is `TestX.test_parse`), and is fixed once that test passes, whatever other tests do.
 
