@@ -121,7 +121,7 @@ cq check . -o score         # print score, exit 1 on errors
 
 By default all tools run in parallel. With `-o llm`, tools run in this order and `cq` stops at the first tool that fails, since later results are not needed to pick the top issue. `pytest` and `coverage` share one test run under coverage, so the suite runs once.
 
-Tool output is cached with diskcache, so re-runs on unchanged files are fast. The cache stays under 100 MB, keeps entries for up to 5 days, and is stored as JSON (cq never writes pickles).
+Tool output is cached with diskcache, so re-runs on unchanged files are fast. Installing or removing packages in the target's `.venv` also invalidates it. The cache stays under 100 MB, keeps entries for up to 5 days, and is stored as JSON (cq never writes pickles).
 
 ### Notes on specific tools
 
@@ -207,7 +207,7 @@ Add `cq` as a quality gate to a workflow:
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: rhiza-fr/py-cq@v0.5.0
+- uses: rhiza-fr/py-cq@v0.5.1
 ```
 
 The step fails when any tool falls below its error threshold. The job summary shows the score table and, on failure, up to 3 issues from the first failing tool, with the code around each one.
@@ -219,7 +219,7 @@ Inputs, all optional:
 | `path` | `.` | Project directory or file to check |
 | `limit` | `3` | Number of issues to show on failure |
 | `args` | | Extra `cq check` arguments, for example `--skip coverage` |
-| `package` | `python-code-quality` | What `uv tool install` installs, for example `python-code-quality==0.5.0` |
+| `package` | `python-code-quality` | What `uv tool install` installs, for example `python-code-quality==0.5.1` |
 | `kingfisher` | `true` | Install Kingfisher so the secret scan runs |
 
 The action installs `uv` if the runner does not have it. It also works on Gitea Actions, which does not display the job summary; the table and issues are printed to the log as well.
@@ -230,7 +230,7 @@ Add to your `.pre-commit-config.yaml`:
 
 ```yaml
 - repo: https://github.com/rhiza-fr/py-cq
-  rev: v0.5.0
+  rev: v0.5.1
   hooks:
     - id: cq
 ```
@@ -257,7 +257,7 @@ cq check . -o llm-json
 ```
 
 ```bash
-# After fixing, verify only that issue (fast: reruns one tool on one file)
+# After fixing, verify only that issue (fast: reruns one tool, on one file where possible)
 cq is-fixed "ruff::/home/user/my-project::src/foo.py::h3f2a91c0::E501"
 ```
 
@@ -294,12 +294,14 @@ print(combined.tool_results)   # list[ToolResult]
 # dict: top defect as JSON, equivalent to -o llm-json
 issue = cq.check_llm_json()
 issue["id"]       # fingerprint: "ruff::/path/to/project::src/foo.py::h3f2a91c0::E501"
+issue["ids"]      # one fingerprint per issue shown (with limit > 1)
 issue["file"]     # "src/foo.py"
 issue["message"]  # markdown prompt ready to send to an LLM
 issue["project"]  # absolute project root path
 
 # bool: True if the fingerprinted issue is gone
-# Reruns only the affected tool on the affected file, much faster than a full check.
+# Reruns only the affected tool, on the affected file where possible (pytest and
+# coverage need the whole project), so it is faster than a full check.
 # Pass the id from check_llm_json; also available as `cq is-fixed <id>` on the CLI.
 fixed = cq.is_fixed(issue["id"])
 ```
@@ -307,8 +309,10 @@ fixed = cq.is_fixed(issue["id"])
 `check_llm_json` accepts the same options as `cq check . -o llm-json`:
 
 ```python
-issue = cq.check_llm_json(limit=3, silence=["src/generated.py"], hint=True)
+issue = cq.check_llm_json(limit=3, silence=["src/generated.py"], hint=True, min_severity="all")
 ```
+
+Pass the same `min_severity` to `cq.is_fixed` when checking an issue found that way.
 
 **Typical automation loop:**
 

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-18
+
 ### Fixed
 
 - `cq is-fixed` no longer reports FIXED for a coverage fingerprint of a function (`coverage::<project>::<file>::h…::<function>`) that is still uncovered. It re-ran coverage on that one file, which runs no tests, so the function looked covered. Tools that only run on a whole project (pytest, coverage) are now re-checked on the project.
@@ -15,6 +17,10 @@
 
 - `--min-severity error|warning|all` for `-o llm` and `-o llm-json` (and `min_severity` on `CQ.check_llm_json`) sets the lowest severity reported. The default `warning` keeps the current behaviour; `error` reports only tools below their `error_threshold`; `all` also reports tools that pass their `warning_threshold` but score below 1.0. With `--order phase`, early exit stops at the first phase with an issue at or above that severity. The exit code still depends only on `error_threshold`. `cq is-fixed --min-severity` (and `min_severity` on `CQ.is_fixed`) checks a fingerprint at the severity it was reported at; without it, a file-level issue found with `all` read as fixed straight away.
 - `-o llm-json` and `CQ.check_llm_json` return `ids`, one fingerprint per issue shown. With `--limit` above 1, `id` covered only the first.
+
+### Security
+
+- cq now requires `diskcache>=5.6.4` (was `>=5.6.3`), which contains a security fix.
 
 ## [0.5.0] - 2026-12-10
 

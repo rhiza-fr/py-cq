@@ -561,7 +561,7 @@ wheels = [
 
 [[package]]
 name = "python-code-quality"
-version = "0.5.1.dev0"
+version = "0.5.1"
 source = { editable = "." }
 dependencies = [
     { name = "bandit" },
