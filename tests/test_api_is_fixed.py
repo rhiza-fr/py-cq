@@ -263,6 +263,19 @@ def test_line_fingerprint_fixed_when_flagged_line_changes(tmp_path, fake_run):
     assert cq.is_fixed(fp) is True
 
 
+def test_line_fingerprint_ignores_form_feeds_when_counting_lines(tmp_path, fake_run):
+    results, _ = fake_run
+    root = _project(tmp_path)
+    src = root / "m.py"
+    src.write_text("x = 1\n\f\nimport os\n", encoding="utf-8")
+    results["ruff"] = _ruff(root, 3)  # linters count the form feed as line 2 only
+    cq = CQ(root, only=["ruff"])
+    fp = cq.check_llm_json()["id"]
+    src.write_text("import os\n", encoding="utf-8")
+    results["ruff"] = _ruff(root, 1)
+    assert cq.check_llm_json()["id"] == fp
+
+
 def test_legacy_line_number_fingerprint_still_accepted(tmp_path, fake_run):
     results, _ = fake_run
     root = _project(tmp_path)

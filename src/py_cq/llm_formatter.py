@@ -213,7 +213,8 @@ def _test_code(test_name: str) -> str:
 
 @functools.lru_cache(maxsize=256)
 def _source_lines(path: str, _mtime_ns: int) -> tuple[str, ...]:
-    return tuple(Path(path).read_text(encoding="utf-8", errors="replace").splitlines())
+    # Not splitlines(): it also breaks on form feeds, which linters don't count.
+    return tuple(Path(path).read_text(encoding="utf-8", errors="replace").split("\n"))
 
 
 def _line_anchor(path: Path, line: object) -> str:
