@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-29
+
+**Breaking:** `-o llm-json` and `CQ.check_llm_json` have a new output shape, see Changed.
+
 ### Fixed
 
 - `radon-mi` issues now have one fingerprint per file (`radon-mi::<project>::<file>`). Every file shared the bare id `radon-mi`, so `--silence` hid all of them and `cq is-fixed` could not check one file. The bare id is still accepted and still covers every file.
@@ -12,7 +16,7 @@
 
 ### Changed
 
-- **`-o llm-json` now prints JSON Lines**: one object per issue with `id`, `tool`, `file`, `line`, `code`, `title` and `message`, and nothing when there are no issues. It printed a single object whose `message` joined the text of every issue, so with `--limit` above 1 the issues could not be told apart. `ids` and `project` are gone from the CLI output (the project path is part of `id`).
+- **`-o llm-json` now prints JSON Lines**: one object per issue with `id`, `tool`, `file`, `line`, `code`, `title` and `message`, and nothing when there are no issues. It printed a single object whose `message` joined the text of every issue, so with `--limit` above 1 the issues could not be told apart. `ids` and `project` are gone from the CLI output (the project path is part of `id`). `message` covers only its own issue, so it no longer lists the failing tests that `--limit` left out; `-o llm` still does.
 - **`CQ.check_llm_json` now returns a list of dicts**, one per issue, with the same keys as `-o llm-json`, and `[]` when there are no issues. It returned one dict, with `id` set to `None` when clean. Replace `issue["id"] is None` with `not issues`, and `issue` with `issues[0]`.
 
 ## [0.5.1] - 2026-12-18

@@ -207,7 +207,7 @@ Add `cq` as a quality gate to a workflow:
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: rhiza-fr/py-cq@v0.5.1
+- uses: rhiza-fr/py-cq@v0.6.0
 ```
 
 The step fails when any tool falls below its error threshold. The job summary shows the score table and, on failure, up to 3 issues from the first failing tool, with the code around each one.
@@ -219,7 +219,7 @@ Inputs, all optional:
 | `path` | `.` | Project directory or file to check |
 | `limit` | `3` | Number of issues to show on failure |
 | `args` | | Extra `cq check` arguments, for example `--skip coverage` |
-| `package` | `python-code-quality` | What `uv tool install` installs, for example `python-code-quality==0.5.1` |
+| `package` | `python-code-quality` | What `uv tool install` installs, for example `python-code-quality==0.6.0` |
 | `kingfisher` | `true` | Install Kingfisher so the secret scan runs |
 
 The action installs `uv` if the runner does not have it. It also works on Gitea Actions, which does not display the job summary; the table and issues are printed to the log as well.
@@ -230,7 +230,7 @@ Add to your `.pre-commit-config.yaml`:
 
 ```yaml
 - repo: https://github.com/rhiza-fr/py-cq
-  rev: v0.5.1
+  rev: v0.6.0
   hooks:
     - id: cq
 ```
