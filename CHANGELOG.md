@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `compile` no longer scores 0.0 when `compileall` could not write a `.pyc` file, for example because another process had it open on Windows (`PermissionError: [WinError 5]`). The source had compiled, and the false failure stayed in the cache.
+
 ## [0.6.0] - 2026-12-29
 
 **Breaking:** `-o llm-json` and `CQ.check_llm_json` have a new output shape, see Changed.

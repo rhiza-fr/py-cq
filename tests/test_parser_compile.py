@@ -222,3 +222,30 @@ def test_compile_failed_run_without_results_scores_zero():
     msg = parser.format_llm_message(tr)
     assert "exited with code 255" in msg
     assert "is not recognized" in msg
+
+
+COMPILE_CACHE_NOT_WRITTEN = """\
+Compiling '.\\src\\good.py'...
+*** PermissionError: [WinError 5] Access is denied: '.\\src\\__pycache__\\good.cpython-314.pyc.264' -> '.\\src\\__pycache__\\good.cpython-314.pyc'
+"""
+
+
+def test_compile_ignores_a_cache_file_that_could_not_be_written():
+    """The source compiled; only its .pyc was in use, e.g. by tests that run at the same time."""
+    tr = CompileParser().parse(raw(COMPILE_CACHE_NOT_WRITTEN, return_code=1))
+    assert tr.metrics["compile"] == 1.0
+
+
+def test_compile_reports_errors_beside_an_unwritten_cache_file():
+    """An unwritten .pyc does not hide a syntax error or a source file that cannot be read."""
+    tr = CompileParser().parse(
+        raw(COMPILE_CACHE_NOT_WRITTEN + COMPILE_OUTPUT_WITH_ERROR, return_code=1)
+    )
+    assert list(tr.details["failed_files"]) == ["./src/bad.py"]
+    unreadable = (
+        "*** PermissionError: [Errno 13] Permission denied: '.\\src\\secret.py'\n"
+    )
+    tr = CompileParser().parse(
+        raw(COMPILE_CACHE_NOT_WRITTEN + unreadable, return_code=1)
+    )
+    assert tr.metrics["compile"] == 0.0

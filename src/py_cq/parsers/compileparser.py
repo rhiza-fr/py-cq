@@ -110,7 +110,12 @@ class CompileParser(AbstractParser):
                     current_error = None
         failure_ratio = len(failed_files) / compilations if compilations > 0 else 0.0
         score = score_logistic_variant(failure_ratio, scale_factor=0.25)
-        if raw_result.return_code != 0 and not failed_files:
+        errors = [
+            line for line in raw_result.stdout.splitlines() if line.startswith("*** ")
+        ]
+        # The source compiled, but its .pyc is in use or cannot be written: not a defect.
+        only_unwritten = bool(errors) and all("__pycache__" in line for line in errors)
+        if raw_result.return_code != 0 and not failed_files and not only_unwritten:
             # compileall itself did not run (bad command, crash): not a pass.
             score = 0.0
         raw_result.stdout = "\n".join(
