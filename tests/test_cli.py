@@ -128,6 +128,39 @@ def test_check_llm_output(project_dir):
     assert "No issues found" in result.output
 
 
+def test_check_llm_json_prints_one_object_per_line(project_dir):
+    import json
+
+    issues = [{"id": "a", "message": "x\ny"}, {"id": "b", "message": "z"}]
+    with patch("py_cq.llm_formatter.format_for_llm_json", return_value=issues):
+        result = _mock_check(project_dir, "-o", "llm-json")
+    assert [json.loads(ln) for ln in result.output.splitlines()] == issues
+
+
+@pytest.mark.parametrize("mode", ["llm", "llm-json"])
+def test_silenced_tool_does_not_hide_later_tools(project_dir, mode):
+    """Early exit stops at ruff; with its only issue silenced, bandit's must show."""
+
+    def tr(tool, code):
+        return ToolResult(
+            metrics={"score": 0.0},
+            details={"m.py": [{"line": 1, "code": code, "message": "bad"}]},
+            raw=RawResult(tool_name=tool),
+        )
+
+    def run_tools(*_args, early_exit=False, **_kwargs):
+        ruff = tr("ruff", "F401")
+        return [ruff] if early_exit else [ruff, tr("bandit", "B101")]
+
+    silenced = f"ruff::{project_dir.resolve().as_posix()}::m.py::1::F401"
+    with patch("py_cq.api.run_tools", side_effect=run_tools):
+        result = runner.invoke(
+            app, ["check", str(project_dir), "-o", mode, "-s", silenced]
+        )
+    assert "B101" in result.output
+    assert "F401" not in result.output
+
+
 def test_check_clear_cache(project_dir):
     tr = _fake_tr()
     combined = _fake_combined(str(project_dir))

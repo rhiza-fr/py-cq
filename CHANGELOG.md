@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `radon-mi` issues now have one fingerprint per file (`radon-mi::<project>::<file>`). Every file shared the bare id `radon-mi`, so `--silence` hid all of them and `cq is-fixed` could not check one file. The bare id is still accepted and still covers every file.
+- Identical flagged lines in one file, such as two `except Exception:`, no longer share a fingerprint. Repeated lines get the enclosing function in the line field (`h64669cdd@Parser.run`), and a number for repeats within one function (`h64669cdd@Parser.run#2`). `cq is-fixed` treats repeats within one function as fixed only once none of them is reported. Lines flagged once keep their fingerprint, and a 0.5.1 fingerprint still covers every repeat.
+- `cq check -o llm` and `-o llm-json` go on to later tools when `--silence` hides every issue of the first failing one, as `CQ.check_llm_json` already did. They stopped there and reported no issues.
+- `--silence` (and `silence` on `CQ.check_llm_json`) accepts a file (`src/foo.py`) or a location (`src/foo.py:42:E501`), as the README and `--help` said. Only full fingerprints matched.
+- `cq check -o llm --silence` accepts fingerprints from `-o llm-json`. It compared them without the project path, so they never matched.
+
+### Changed
+
+- **`-o llm-json` now prints JSON Lines**: one object per issue with `id`, `tool`, `file`, `line`, `code`, `title` and `message`, and nothing when there are no issues. It printed a single object whose `message` joined the text of every issue, so with `--limit` above 1 the issues could not be told apart. `ids` and `project` are gone from the CLI output (the project path is part of `id`).
+- **`CQ.check_llm_json` now returns a list of dicts**, one per issue, with the same keys as `-o llm-json`, and `[]` when there are no issues. It returned one dict, with `id` set to `None` when clean. Replace `issue["id"] is None` with `not issues`, and `issue` with `issues[0]`.
+
 ## [0.5.1] - 2026-12-18
 
 ### Fixed

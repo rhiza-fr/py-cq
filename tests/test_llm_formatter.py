@@ -751,31 +751,59 @@ def _ruff_registry_and_tr():
     return {"ruff": config}, CombinedToolResults(path=".", tool_results=[tr])
 
 
-def test_format_for_llm_json_has_id_and_file():
+def test_format_for_llm_json_shape():
     registry, combined = _ruff_registry_and_tr()
-    result = format_for_llm_json(registry, combined)
-    assert result["id"] == "ruff::::src/foo.py::42::E501"
-    assert result["file"] == "src/foo.py"
-    assert result["project"] is None
-    assert set(result.keys()) == {"id", "ids", "file", "project", "message"}
-    assert result["ids"] == [result["id"]]
-    assert "E501" in result["message"]
+    assert format_for_llm_json(registry, combined) == [
+        {
+            "id": "ruff::::src/foo.py::42::E501",
+            "tool": "ruff",
+            "file": "src/foo.py",
+            "line": 42,
+            "code": "E501",
+            "title": "line too long",
+            "message": format_for_llm(registry, combined),
+        }
+    ]
 
 
-def test_format_for_llm_json_message_matches_llm():
+def test_format_for_llm_json_one_entry_per_issue():
     registry, combined = _ruff_registry_and_tr()
-    result = format_for_llm_json(registry, combined)
-    llm = format_for_llm(registry, combined)
-    assert result["message"] == llm
+    combined.tool_results[0].details["src/bar.py"] = [
+        {"line": 7, "code": "F401", "message": "unused import"}
+    ]
+    issues = format_for_llm_json(registry, combined, limit=10)
+    assert [(i["file"], i["line"], i["code"]) for i in issues] == [
+        ("src/foo.py", 42, "E501"),
+        ("src/bar.py", 7, "F401"),
+    ]
+    assert "E501" not in issues[1]["message"]
+    assert len(format_for_llm_json(registry, combined, limit=1)) == 1
 
 
 def test_format_for_llm_json_no_issues():
     registry = make_registry(make_config("ruff", 3))
     combined = make_combined([make_tr("ruff", 1.0)])
-    result = format_for_llm_json(registry, combined)
-    assert result["id"] is None
-    assert result["file"] is None
-    assert "No issues found" in result["message"]
+    assert format_for_llm_json(registry, combined) == []
+
+
+def test_format_for_llm_json_radon_mi_file_and_id(tmp_path):
+    registry = make_registry(make_config("radon-mi", 3))
+    file = (tmp_path / "src/foo.py").as_posix()
+    combined = make_combined(
+        [make_tr("radon-mi", 0.4, {file: {"mi": 0.4, "rank": "C"}})]
+    )
+    issues = format_for_llm_json(registry, combined, project_root=tmp_path)
+    assert issues[0]["file"] == "src/foo.py"
+    root = tmp_path.resolve().as_posix()
+    assert issues[0]["id"] == f"radon-mi::{root}::src/foo.py"
+
+
+def test_format_for_llm_json_pytest_without_line():
+    registry, combined = _pytest_combined({"test_a": "FAILED", "test_b": "FAILED"})
+    issues = format_for_llm_json(registry, combined, limit=5)
+    assert [i["code"] for i in issues] == ["test_a", "test_b"]
+    assert issues[0]["line"] is None
+    assert issues[0]["title"] == "`tests/test_core.py::test_a` - test **FAILED**"
 
 
 # --- worst entry across files (dict details) ---
@@ -881,11 +909,10 @@ def test_pytest_json_ids_one_per_test():
         {"TestX::test_a": "FAILED", "test_b": "FAILED"}
     )
     result = format_for_llm_json(registry, combined, limit=5)
-    assert result["ids"] == [
+    assert [i["id"] for i in result] == [
         "pytest::::tests/test_core.py::::TestX.test_a",
         "pytest::::tests/test_core.py::::test_b",
     ]
-    assert result["id"] == result["ids"][0]
 
 
 def test_pytest_error_status_is_reported():
@@ -943,4 +970,4 @@ def test_min_severity_error_ignores_warning_tool():
     combined = make_combined([make_tr("ruff", 0.6)])
     assert "No issues found" in format_for_llm(registry, combined, min_severity="error")
     result = format_for_llm_json(registry, combined, min_severity="error")
-    assert result["id"] is None
+    assert result == []

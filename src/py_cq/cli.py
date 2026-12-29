@@ -44,7 +44,7 @@ app = typer.Typer(
         "Examples:\n\n"
         "  cq check .          # full table with all metrics (default)\n\n"
         "  cq check . -o llm      # top defect as markdown (primary LLM workflow)\n\n"
-        "  cq check . -o llm-json # top defect as JSON with fingerprint for automation\n\n"
+        "  cq check . -o llm-json # top defects as JSON Lines with fingerprints for automation\n\n"
         "  cq check . -o score    # numeric score only\n\n"
         "  cq check . -o json     # parsed metrics as json\n\n"
         "  cq check . -o raw      # unprocessed tool output as json\n\n"
@@ -172,7 +172,7 @@ def check(
         [],
         "--silence",
         "-s",
-        help="Silence issues from -o llm output (e.g. -s src/foo.py or -s src/foo.py:42:E501)",
+        help="Silence issues from -o llm/llm-json output: a file, file:line:code or fingerprint id (e.g. -s src/foo.py or -s src/foo.py:42:E501)",
     ),
     order: OrderMode = typer.Option(  # noqa: B008
         OrderMode.SEVERITY,
@@ -223,9 +223,10 @@ def check(
 
     is_llm = output in (OutputMode.LLM, OutputMode.LLM_JSON)
     t0 = time.perf_counter()
-    tool_results = cq.raw(
-        early_exit=is_llm, order=order.value, min_severity=min_severity.value
-    )
+    if is_llm:
+        tool_results = cq._raw_for_llm(silence, order.value, min_severity.value)
+    else:
+        tool_results = cq.raw(order=order.value, min_severity=min_severity.value)
     total_s = time.perf_counter() - t0
     combined = aggregate_metrics(path, tool_results)
 
@@ -246,26 +247,24 @@ def check(
                 hint=hint,
                 limit=limit,
                 silence=silence,
+                project_root=cq._project_root,
                 min_severity=min_severity.value,
             )
         )
     elif output == OutputMode.LLM_JSON:
         from py_cq.llm_formatter import format_for_llm_json
 
-        print(
-            json.dumps(
-                format_for_llm_json(
-                    cq._registry,
-                    combined,
-                    context_lines=cq._context_lines,
-                    hint=hint,
-                    limit=limit,
-                    silence=silence,
-                    project_root=cq._project_root,
-                    min_severity=min_severity.value,
-                )
-            )
-        )
+        for issue in format_for_llm_json(
+            cq._registry,
+            combined,
+            context_lines=cq._context_lines,
+            hint=hint,
+            limit=limit,
+            silence=silence,
+            project_root=cq._project_root,
+            min_severity=min_severity.value,
+        ):
+            print(json.dumps(issue))
     else:
         console.print(f"[bold green]{path_obj.resolve()}[/]")
         console.print(format_as_table(combined, cq._registry, total_s=total_s))
