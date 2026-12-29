@@ -8,6 +8,7 @@ from pathlib import Path
 from py_cq.config import load_user_config
 from py_cq.execution_engine import _cache, run_tools
 from py_cq.llm_formatter import (
+    _COMPILE_KEY,
     _FAILING,
     _fingerprint_from_slice,
     _select_top_issue,
@@ -311,12 +312,11 @@ class CQ:
         if fp.line:
             return _line_issue_gone()
         # A file-level fingerprint covers every issue reported in that file.
-        # One without a path may be an older radon-mi id: compare in that form.
+        # Older radon-mi and compile ids don't name the file: compare in that form.
+        legacy = fp.path in ("", _COMPILE_KEY)
         return fp.path not in {
             Fingerprint.from_string(
-                _fingerprint_from_slice(
-                    fp.tool, s, self._project_root, legacy=not fp.path
-                )
+                _fingerprint_from_slice(fp.tool, s, self._project_root, legacy=legacy)
             ).path
             for s in slices
         }

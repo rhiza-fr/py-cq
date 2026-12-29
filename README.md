@@ -119,7 +119,7 @@ cq check . -o score         # print score, exit 1 on errors
 | 13 | radon hal | Halstead volume / bug estimate |
 | 14 | ruff format | Formatting (fraction of files already formatted) |
 
-By default all tools run in parallel. With `-o llm`, tools run in this order and `cq` stops at the first tool that fails, since later results are not needed to pick the top issue. `pytest` and `coverage` share one test run under coverage, so the suite runs once.
+By default all tools run in parallel. With `-o llm`, tools run in this order and `cq` stops at the first tool that fails, since later results are not needed to pick the top issue. If `--silence` hides everything that tool reported, all tools run. `pytest` and `coverage` share one test run under coverage, so the suite runs once.
 
 Tool output is cached with diskcache, so re-runs on unchanged files are fast. Installing or removing packages in the target's `.venv` also invalidates it. The cache stays under 100 MB, keeps entries for up to 5 days, and is stored as JSON (cq never writes pickles).
 
@@ -257,7 +257,7 @@ cq check . -o llm-json --limit 10
 cq is-fixed "ruff::/home/user/my-project::src/foo.py::h3f2a91c0::E501"
 ```
 
-The `h…` part anchors the issue to the text of the flagged line, not its number, so edits elsewhere in the file don't make it look fixed. Changing the flagged line itself always counts as a fix, even if the tool still reports the new text: that is a new issue with a new fingerprint, which the next `cq check` shows. When the same line is flagged more than once in a file, the anchor also names the enclosing function (`h3f2a91c0@Parser.run`), and repeats within one function are numbered (`h3f2a91c0@Parser.run#2`). Repeats within one function count as fixed only once none of them is reported, because fixing one renumbers the rest. Fingerprints from before 0.5.1, with a line number there, are still accepted by `cq is-fixed` and `--silence`.
+The `h…` part anchors the issue to the text of the flagged line, not its number, so edits elsewhere in the file don't make it look fixed. Changing the flagged line itself always counts as a fix, even if the tool still reports the new text: that is a new issue with a new fingerprint, which the next `cq check` shows. When the same line is flagged more than once in a file, the anchor also names the enclosing function (`h3f2a91c0@Parser.run`), and repeats within one function are numbered (`h3f2a91c0@Parser.run#2`). Repeats within one function count as fixed only once none of them is reported, because fixing one renumbers the rest. Renaming the enclosing function gives such a repeated issue a new fingerprint, so the old one counts as fixed. Fingerprints from before 0.5.1, with a line number there, are still accepted by `cq is-fixed` and `--silence`.
 
 A failing pytest test has its own fingerprint (`pytest::my-project::tests/test_core.py::::test_parse`; a class test is `TestX.test_parse`), and is fixed once that test passes, whatever other tests do.
 

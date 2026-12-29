@@ -26,6 +26,8 @@ def _severity(score: float, config: ToolConfig) -> int:
 
 _SCORE_KEYS = ("bug_free", "simplicity", "mi")
 _FAILING = ("FAILED", "ERROR")
+# CompileParser nests its details: {"failed_files": {file: {"line": ..., ...}}}.
+_COMPILE_KEY = "failed_files"
 
 
 def _worst_score(d: dict) -> float:
@@ -95,6 +97,8 @@ def _single_issue_slices(
                 if isinstance(data, dict)
                 else []
             )
+            if file == _COMPILE_KEY and isinstance(data, dict):
+                failing = list(data)
             for part in [{k: data[k]} for k in failing] or [data]:
                 candidate = ToolResult(
                     raw=tr.raw,
@@ -364,13 +368,15 @@ def _fingerprint_from_slice(
     """Return fingerprint string for a single-issue ToolResult slice.
 
     ``legacy`` gives the older form, so older fingerprints still match: the
-    line number in place of the line anchor (before 0.5.1), and a bare
-    ``radon-mi`` for every radon-mi file (before 0.6.0). ``repeat`` overrides
+    line number in place of the line anchor (before 0.5.1), and one id for
+    every radon-mi file or every compile error (before 0.6.0). ``repeat`` overrides
     the suffix that tells repeated lines apart (see _mark_repeats).
     """
     root = project_root.resolve() if project_root else None
     project_str = root.as_posix() if root else ""
     for file, issues in tr.details.items():
+        if file == _COMPILE_KEY and issues and not legacy:
+            file, issues = next(iter(issues)), {}
         resolved = Path(file)
         if root:
             p = Path(file)
@@ -464,6 +470,8 @@ def format_for_llm_json(
         fp = Fingerprint.from_string(issue_id)
         first = extract_first_issue(s.details)
         issue = first[1] if first else {}
+        if failed := s.details.get(_COMPILE_KEY):
+            issue = next(iter(failed.values()))
         message = _build_message([s], parser, context_lines, 1, hint, cq_invocation)
         title = str(issue.get("message") or message).strip()
         issues.append(

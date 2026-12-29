@@ -410,3 +410,28 @@ def test_silence_by_file_or_location(repeats, spec, left):
     _, _, cq, _ = repeats
     issues = cq.check_llm_json(limit=9, silence=[spec])
     assert [i["line"] for i in issues] == left
+
+
+def _compile(root: Path, *files: str) -> ToolResult:
+    failed = {
+        f"./{f}": {"line": 2, "type": "SyntaxError", "help": "bad"} for f in files
+    }
+    details = {"failed_files": failed} if failed else {}
+    return _tr("compile", root, {"compile": 0.1 if failed else 1.0}, details)
+
+
+def test_compile_errors_are_one_issue_per_file(tmp_path, fake_run):
+    results, _ = fake_run
+    root = _project(tmp_path)
+    results["compile"] = _compile(root, "src/a.py", "src/b.py")
+    cq = CQ(root, only=["compile"])
+    a, b = cq.check_llm_json(limit=5)
+    assert (a["file"], a["line"], b["file"]) == ("src/a.py", 2, "src/b.py")
+    assert "src/b.py" not in a["message"]
+    assert cq.check_llm_json(silence=["src/a.py"]) == [b]
+    old = f"compile::{root.resolve().as_posix()}::failed_files"
+    assert cq.check_llm_json(silence=[old]) == []
+    results["compile"] = _compile(root, "src/b.py")
+    assert [cq.is_fixed(i) for i in (a["id"], b["id"], old)] == [True, False, False]
+    results["compile"] = _compile(root)
+    assert cq.is_fixed(old) is True
