@@ -14,7 +14,7 @@ Useful commands:
 
 - `cq check . -o llm --limit 3`: show up to 3 issues
 - `cq check . -o llm -s src/foo.py:42:E501`: silence one issue
-- `cq check . -o llm-json`: top issue as JSON with a fingerprint `id`
+- `cq check . -o llm-json`: top issues as JSON Lines, each with a fingerprint `id` (one by default, more with `--limit`)
 - `cq is-fixed <id>`: check whether that issue is gone, re-running only the tool that reported it
 - `cq config`: effective tools and thresholds; override them under `[tool.cq]` in pyproject.toml
 

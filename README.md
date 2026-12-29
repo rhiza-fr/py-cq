@@ -73,7 +73,7 @@ To send it straight to an LLM: `cq check . -o llm | claude -p "fix this"`.
 ```bash
 cq check .                 # Table overview of scores for humans
 cq check . -o llm          # Top defect as markdown for LLMs
-cq check . -o llm-json     # Top defect as JSON with fingerprint (for automation)
+cq check . -o llm-json     # Top defects as JSON Lines with fingerprints (for automation)
 cq check . -o score        # Numeric score only for CI
 cq check . -o json         # Detailed parsed JSON output for jq
 cq check . -o raw          # Raw tool output for debug
@@ -119,7 +119,7 @@ cq check . -o score         # print score, exit 1 on errors
 | 13 | radon hal | Halstead volume / bug estimate |
 | 14 | ruff format | Formatting (fraction of files already formatted) |
 
-By default all tools run in parallel. With `-o llm`, tools run in this order and `cq` stops at the first tool that fails, since later results are not needed to pick the top issue. `pytest` and `coverage` share one test run under coverage, so the suite runs once.
+By default all tools run in parallel. With `-o llm`, tools run in this order and `cq` stops at the first tool that fails, since later results are not needed to pick the top issue. If `--silence` hides everything that tool reported, all tools run. `pytest` and `coverage` share one test run under coverage, so the suite runs once.
 
 Tool output is cached with diskcache, so re-runs on unchanged files are fast. Installing or removing packages in the target's `.venv` also invalidates it. The cache stays under 100 MB, keeps entries for up to 5 days, and is stored as JSON (cq never writes pickles).
 
@@ -207,7 +207,7 @@ Add `cq` as a quality gate to a workflow:
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: rhiza-fr/py-cq@v0.5.1
+- uses: rhiza-fr/py-cq@v0.6.0
 ```
 
 The step fails when any tool falls below its error threshold. The job summary shows the score table and, on failure, up to 3 issues from the first failing tool, with the code around each one.
@@ -219,7 +219,7 @@ Inputs, all optional:
 | `path` | `.` | Project directory or file to check |
 | `limit` | `3` | Number of issues to show on failure |
 | `args` | | Extra `cq check` arguments, for example `--skip coverage` |
-| `package` | `python-code-quality` | What `uv tool install` installs, for example `python-code-quality==0.5.1` |
+| `package` | `python-code-quality` | What `uv tool install` installs, for example `python-code-quality==0.6.0` |
 | `kingfisher` | `true` | Install Kingfisher so the secret scan runs |
 
 The action installs `uv` if the runner does not have it. It also works on Gitea Actions, which does not display the job summary; the table and issues are printed to the log as well.
@@ -230,7 +230,7 @@ Add to your `.pre-commit-config.yaml`:
 
 ```yaml
 - repo: https://github.com/rhiza-fr/py-cq
-  rev: v0.5.1
+  rev: v0.6.0
   hooks:
     - id: cq
 ```
@@ -239,31 +239,27 @@ The hook runs `cq check . -o llm` on the whole project when Python files change 
 
 ## Fingerprint-based verification
 
-`-o llm-json` returns a JSON object with a stable `id` fingerprint. Pass it back to `cq is-fixed` to check whether that specific issue has been resolved, without re-running all tools:
+`-o llm-json` prints one JSON object per line, one per issue (up to `--limit`, default 1), each with a stable `id` fingerprint. It prints nothing when there are no issues. Pass an `id` back to `cq is-fixed` to check whether that specific issue has been resolved, without re-running all tools:
 
 ```bash
-# Get the top defect as JSON
-cq check . -o llm-json
+# Get the top defects as JSON Lines
+cq check . -o llm-json --limit 10
 ```
 
 ```json
-{
-  "id": "ruff::/home/user/my-project::src/foo.py::h3f2a91c0::E501",
-  "ids": ["ruff::/home/user/my-project::src/foo.py::h3f2a91c0::E501"],
-  "file": "src/foo.py",
-  "project": "/home/user/my-project",
-  "message": "..."
-}
+{"id": "ruff::/home/user/my-project::src/foo.py::h3f2a91c0::E501", "tool": "ruff", "file": "src/foo.py", "line": 42, "code": "E501", "title": "Line too long (95 > 88)", "message": "..."}
 ```
+
+`message` is the `-o llm` prompt for that issue alone. `file`, `line` and `code` are `null` when the tool doesn't report them. All issues come from one tool, as with `-o llm`.
 
 ```bash
 # After fixing, verify only that issue (fast: reruns one tool, on one file where possible)
 cq is-fixed "ruff::/home/user/my-project::src/foo.py::h3f2a91c0::E501"
 ```
 
-The `h…` part anchors the issue to the text of the flagged line, not its number, so edits elsewhere in the file don't make it look fixed. Changing the flagged line itself always counts as a fix, even if the tool still reports the new text: that is a new issue with a new fingerprint, which the next `cq check` shows. Identical flagged lines in one file share a fingerprint, which is fixed once none of them is reported. Fingerprints from before 0.5.1, with a line number there, are still accepted by `cq is-fixed` and `--silence`.
+The `h…` part anchors the issue to the text of the flagged line, not its number, so edits elsewhere in the file don't make it look fixed. Changing the flagged line itself always counts as a fix, even if the tool still reports the new text: that is a new issue with a new fingerprint, which the next `cq check` shows. When the same line is flagged more than once in a file, the anchor also names the enclosing function (`h3f2a91c0@Parser.run`), and repeats within one function are numbered (`h3f2a91c0@Parser.run#2`). Repeats within one function count as fixed only once none of them is reported, because fixing one renumbers the rest. Renaming the enclosing function gives such a repeated issue a new fingerprint, so the old one counts as fixed. Fingerprints from before 0.5.1, with a line number there, are still accepted by `cq is-fixed` and `--silence`.
 
-With `--limit N`, `ids` holds one fingerprint per issue shown; `id` is the first. A failing pytest test has its own fingerprint (`pytest::my-project::tests/test_core.py::::test_parse`; a class test is `TestX.test_parse`), and is fixed once that test passes, whatever other tests do.
+A failing pytest test has its own fingerprint (`pytest::my-project::tests/test_core.py::::test_parse`; a class test is `TestX.test_parse`), and is fixed once that test passes, whatever other tests do.
 
 This is most useful in automation: fix an issue, confirm it's gone, then fetch the next one. It only verifies that the original issue is gone. A full `cq check` is still needed to catch regressions, assuming you have sufficient tests.
 
@@ -291,13 +287,15 @@ combined = cq.check()
 print(combined.score)          # float
 print(combined.tool_results)   # list[ToolResult]
 
-# dict: top defect as JSON, equivalent to -o llm-json
-issue = cq.check_llm_json()
+# list[dict]: top defects, one dict per issue, [] when there are none (-o llm-json)
+issue = cq.check_llm_json()[0]
 issue["id"]       # fingerprint: "ruff::/path/to/project::src/foo.py::h3f2a91c0::E501"
-issue["ids"]      # one fingerprint per issue shown (with limit > 1)
-issue["file"]     # "src/foo.py"
+issue["tool"]     # "ruff"
+issue["file"]     # "src/foo.py" (file, line and code can be None)
+issue["line"]     # 42
+issue["code"]     # "E501"
+issue["title"]    # "Line too long (95 > 88)"
 issue["message"]  # markdown prompt ready to send to an LLM
-issue["project"]  # absolute project root path
 
 # bool: True if the fingerprinted issue is gone
 # Reruns only the affected tool, on the affected file where possible (pytest and
@@ -309,7 +307,7 @@ fixed = cq.is_fixed(issue["id"])
 `check_llm_json` accepts the same options as `cq check . -o llm-json`:
 
 ```python
-issue = cq.check_llm_json(limit=3, silence=["src/generated.py"], hint=True, min_severity="all")
+issues = cq.check_llm_json(limit=3, silence=["src/generated.py"], hint=True, min_severity="all")
 ```
 
 Pass the same `min_severity` to `cq.is_fixed` when checking an issue found that way.
@@ -320,10 +318,8 @@ Pass the same `min_severity` to `cq.is_fixed` when checking an issue found that 
 from py_cq import CQ
 
 cq = CQ(".")
-while True:
-    issue = cq.check_llm_json()
-    if issue["id"] is None:
-        break                        # all clear
+while issues := cq.check_llm_json():  # [] when all clear
+    issue = issues[0]
     fix(issue["message"])            # call your LLM
     assert cq.is_fixed(issue["id"])
 ```

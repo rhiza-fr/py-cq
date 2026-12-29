@@ -8,9 +8,12 @@ from pathlib import Path
 from py_cq.config import load_user_config
 from py_cq.execution_engine import _cache, run_tools
 from py_cq.llm_formatter import (
+    _COMPILE_KEY,
     _FAILING,
     _fingerprint_from_slice,
+    _select_top_issue,
     _single_issue_slices,
+    _still_reported,
     _test_code,
     format_for_llm_json,
 )
@@ -103,8 +106,8 @@ class CQ:
     Example::
 
         cq = CQ(".")
-        issue = cq.check_llm_json()   # {"id": ..., "message": ..., "file": ..., "project": ...}
-        fixed = cq.is_fixed(issue["id"])
+        for issue in cq.check_llm_json(limit=3):  # [{"id": ..., "message": ..., ...}]
+            fixed = cq.is_fixed(issue["id"])
     """
 
     def __init__(
@@ -178,6 +181,24 @@ class CQ:
         """Run all tools and return aggregated results."""
         return aggregate_metrics(str(self.path), self.raw())
 
+    def _raw_for_llm(
+        self, silence: list[str], order: str, min_severity: str
+    ) -> list[ToolResult]:
+        """Run tools until one has an issue to report that is not in silence."""
+        results = self.raw(early_exit=True, order=order, min_severity=min_severity)
+        if silence and not _select_top_issue(
+            self._registry,
+            aggregate_metrics(str(self.path), results),
+            1,
+            silence,
+            self._project_root,
+            min_severity,
+        ):
+            # Early exit stopped at a phase whose only issues are silenced.
+            # Re-run all tools to surface issues in later phases.
+            results = self.raw(order=order, min_severity=min_severity)
+        return results
+
     def check_llm_json(
         self,
         *,
@@ -186,8 +207,10 @@ class CQ:
         hint: bool = False,
         order: str = "severity",
         min_severity: str = "warning",
-    ) -> dict:
-        """Return the top defect as a dict with keys: id, file, project, message.
+    ) -> list[dict]:
+        """Return the top ``limit`` defects, one dict per issue; [] when there are none.
+
+        Keys: id, tool, file, line, code, title, message (as ``-o llm-json`` prints).
 
         Stops running tools after the first issue (early_exit) for speed.
         ``order="phase"`` selects the first issue of the earliest non-clean
@@ -196,9 +219,9 @@ class CQ:
         is the lowest severity reported.
         """
         _silence = silence or []
-        results = self.raw(early_exit=True, order=order, min_severity=min_severity)
+        results = self._raw_for_llm(_silence, order, min_severity)
         combined = aggregate_metrics(str(self.path), results)
-        issue = format_for_llm_json(
+        return format_for_llm_json(
             self._registry,
             combined,
             context_lines=self._context_lines,
@@ -208,27 +231,11 @@ class CQ:
             project_root=self._project_root,
             min_severity=min_severity,
         )
-        if issue.get("id") is None and _silence:
-            # Early-exit stopped at a phase whose only issues are silenced.
-            # Re-run all tools to surface issues in later phases.
-            results = self.raw(early_exit=False, order=order, min_severity=min_severity)
-            combined = aggregate_metrics(str(self.path), results)
-            issue = format_for_llm_json(
-                self._registry,
-                combined,
-                context_lines=self._context_lines,
-                hint=hint,
-                limit=limit,
-                silence=_silence,
-                project_root=self._project_root,
-                min_severity=min_severity,
-            )
-        return issue
 
     def is_fixed(self, fingerprint: str, min_severity: str = "warning") -> bool:
         """Return True if the fingerprinted issue is no longer present.
 
-        Fingerprint format: ``tool::project::path[::line[::code]]``  (as returned by check_llm_json["id"]).
+        Fingerprint format: ``tool::project::path[::line[::code]]``  (as returned by check_llm_json).
         ``line`` is an anchor on the flagged line's text (``h`` + 8 hex digits), so
         edits elsewhere in the file don't make the issue look fixed; a plain line
         number (fingerprints from before 0.5.1) is still accepted.
@@ -286,12 +293,7 @@ class CQ:
         slices = _single_issue_slices(tr, sys.maxsize, project_root=self._project_root)
 
         def _line_issue_gone() -> bool:
-            # Recompute every reported issue's id; legacy ids carry a line number.
-            legacy = not fp.line.startswith("h")
-            return fingerprint not in {
-                _fingerprint_from_slice(fp.tool, s, self._project_root, legacy)
-                for s in slices
-            }
+            return not any(_still_reported(fp, s, self._project_root) for s in slices)
 
         if fp.line and fp.code:
             return _line_issue_gone()
@@ -310,9 +312,11 @@ class CQ:
         if fp.line:
             return _line_issue_gone()
         # A file-level fingerprint covers every issue reported in that file.
+        # Older radon-mi and compile ids don't name the file: compare in that form.
+        legacy = fp.path in ("", _COMPILE_KEY)
         return fp.path not in {
             Fingerprint.from_string(
-                _fingerprint_from_slice(fp.tool, s, self._project_root)
+                _fingerprint_from_slice(fp.tool, s, self._project_root, legacy=legacy)
             ).path
             for s in slices
         }
