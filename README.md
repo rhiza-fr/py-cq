@@ -146,6 +146,10 @@ exclude = ["demo", "docs"]
 # Lines of source context shown around each defect in LLM output (default: 15)
 context_lines = 15
 
+# Exclude paths from one tool only, in addition to `exclude`
+[tool.cq.excludes]
+radon-mi = ["tests/test_scenarios.py"]
+
 # Override warning/error thresholds per tool
 [tool.cq.thresholds.coverage]
 warning = 0.9

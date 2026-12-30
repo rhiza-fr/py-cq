@@ -782,8 +782,12 @@ def test_run_tool_exclude_appears_in_command(tmp_path):
         ) as mock_sub,
     ):
         run_tool(cfg, str(tmp_path), excludes=["demo"])
-    called_cmd = mock_sub.call_args[0][0]
-    assert "--ignore demo" in called_cmd
+        cfg.excludes = ["big.py", "demo"]
+        run_tool(cfg, str(tmp_path), excludes=["demo"])
+    without_own, with_own = (call[0][0] for call in mock_sub.call_args_list)
+    assert "--ignore demo" in without_own
+    assert "big.py" not in without_own
+    assert with_own.endswith("--ignore demo --ignore big.py")
 
 
 # --- run_tool real subprocess invocation ---

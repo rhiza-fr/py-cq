@@ -94,6 +94,13 @@ def _apply_user_config(
             )
         except (KeyError, ImportError, AttributeError) as e:
             raise ValueError(f"[tool.cq.tools.{tool_id}] {e}")
+    for tool_id, paths in user_cfg.get("excludes", {}).items():
+        if not isinstance(paths, list):
+            raise ValueError(  # noqa: TRY004 - callers catch ValueError
+                f"[tool.cq.excludes] {tool_id} must be a list of paths"
+            )
+        if tool_id in registry:
+            registry[tool_id].excludes = paths
     return registry
 
 

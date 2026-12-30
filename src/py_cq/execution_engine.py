@@ -373,13 +373,13 @@ def run_tool(
     if not project_dir:
         project_dir = tool_cwd.as_posix()
     input_path_posix = Path(context_path).as_posix().rstrip("/")
+    excludes = [*(excludes or []), *tool_config.excludes]
     if tool_config.use_declared_excludes:
-        excludes = list(
-            dict.fromkeys([*(excludes or []), *load_declared_excludes(tool_cwd)])
-        )
+        excludes += load_declared_excludes(tool_cwd)
+    excludes = list(dict.fromkeys(excludes))
     exclude = _build_exclude_str(
         tool_config.exclude_format,
-        excludes or [],
+        excludes,
         tool_cwd,
         input_path_posix=input_path_posix,
         abs_context_path_posix=abs_context_path_posix,

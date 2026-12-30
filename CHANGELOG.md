@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `[tool.cq.excludes]` in `pyproject.toml` excludes paths from one tool, for example `radon-mi = ["tests/test_scenarios.py"]`. The paths are added to `exclude`, which still applies to every tool.
+
 ### Fixed
 
 - `compile` no longer scores 0.0 when `compileall` could not write a `.pyc` file, for example because another process had it open on Windows (`PermissionError: [WinError 5]`). The source had compiled, and the false failure stayed in the cache.

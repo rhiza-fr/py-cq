@@ -68,6 +68,9 @@ class ToolConfig:
     use_declared_excludes: bool = (
         False  # Also exclude paths the project excludes from ruff/black
     )
+    excludes: list[str] = field(
+        default_factory=list
+    )  # Paths excluded from this tool only, from [tool.cq.excludes]
 
     def report_threshold(self, min_severity: str = "warning") -> float:
         """Return the score below which this tool's issues are reported at *min_severity*.

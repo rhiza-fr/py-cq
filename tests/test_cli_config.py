@@ -504,3 +504,23 @@ def test_config_command_end_to_end(tmp_path):
     assert "mycheck" in result.output
     assert "99" in result.output  # order column
     assert "enabled" in result.output
+
+
+def test_excludes_apply_to_the_named_tool_only():
+    """[tool.cq.excludes] sets paths on one tool and leaves the base registry alone."""
+    from py_cq.tool_registry import tool_registry
+
+    registry = _apply_user_config(
+        tool_registry, {"excludes": {"radon-mi": ["big.py"], "unknown": ["x.py"]}}
+    )
+    assert registry["radon-mi"].excludes == ["big.py"]
+    assert registry["ruff"].excludes == []
+    assert tool_registry["radon-mi"].excludes == []
+
+
+def test_excludes_must_be_a_list():
+    """A bare string would be read as one path per character."""
+    from py_cq.tool_registry import tool_registry
+
+    with pytest.raises(ValueError, match="radon-mi must be a list"):
+        _apply_user_config(tool_registry, {"excludes": {"radon-mi": "big.py"}})
