@@ -148,7 +148,7 @@ context_lines = 15
 
 # Exclude paths from one tool only, in addition to `exclude`
 [tool.cq.excludes]
-radon-mi = ["tests/test_scenarios.py"]
+radon-mi = ["tests/test_core.py"]
 
 # Override warning/error thresholds per tool
 [tool.cq.thresholds.coverage]
@@ -157,6 +157,8 @@ error = 0.7
 ```
 
 Tool IDs are `compile`, `ruff`, `ty`, `bandit`, `kingfisher`, `uv-audit`, `pytest`, `coverage`, `vulture`, `interrogate`, `radon-cc`, `radon-mi`, `radon-hal` and `ruff-format`.
+
+`pytest` and `coverage` share one test run. In `[tool.cq.excludes]`, give both the same paths, or the tests run twice.
 
 Run `cq config` to see the effective thresholds for a project after your overrides. The default commands and thresholds are defined in [`src/py_cq/config/config.toml`](src/py_cq/config/config.toml).
 
@@ -211,7 +213,7 @@ Add `cq` as a quality gate to a workflow:
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: rhiza-fr/py-cq@v0.6.0
+- uses: rhiza-fr/py-cq@v0.6.1
 ```
 
 The step fails when any tool falls below its error threshold. The job summary shows the score table and, on failure, up to 3 issues from the first failing tool, with the code around each one.
@@ -223,7 +225,7 @@ Inputs, all optional:
 | `path` | `.` | Project directory or file to check |
 | `limit` | `3` | Number of issues to show on failure |
 | `args` | | Extra `cq check` arguments, for example `--skip coverage` |
-| `package` | `python-code-quality` | What `uv tool install` installs, for example `python-code-quality==0.6.0` |
+| `package` | `python-code-quality` | What `uv tool install` installs, for example `python-code-quality==0.6.1` |
 | `kingfisher` | `true` | Install Kingfisher so the secret scan runs |
 
 The action installs `uv` if the runner does not have it. It also works on Gitea Actions, which does not display the job summary; the table and issues are printed to the log as well.
@@ -234,7 +236,7 @@ Add to your `.pre-commit-config.yaml`:
 
 ```yaml
 - repo: https://github.com/rhiza-fr/py-cq
-  rev: v0.6.0
+  rev: v0.6.1
   hooks:
     - id: cq
 ```
