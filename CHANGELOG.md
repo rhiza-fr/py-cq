@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-31
+
 ### Added
 
 - `[tool.cq.excludes]` in `pyproject.toml` excludes paths from one tool, for example `radon-mi = ["tests/test_scenarios.py"]`. The paths are added to `exclude`, which still applies to every tool.
