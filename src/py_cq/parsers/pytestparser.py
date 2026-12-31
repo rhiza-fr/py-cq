@@ -82,7 +82,9 @@ def _extract_collection_error(stdout: str) -> dict | None:
 
 
 _STATUS = r"(PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)"
-_TEST_LINE_RE = _re.compile(rf"(\S+\.py)::(.+?) {_STATUS}\b")
+# Only a reason, the progress or the line's end follows a status; a parameter id
+# can hold the same words ("test_x[result: FAILED. 1 passed]").
+_TEST_LINE_RE = _re.compile(rf"(\S+\.py)::(.+?) {_STATUS}(?=\s*$|\s+[(\[\d])")
 _XDIST_LINE_RE = _re.compile(rf"\[gw\d+\] \[\s*\d+%\] {_STATUS} (\S+\.py)::(.+?)\s*$")
 
 _ELIDE_HEAD = 240
@@ -194,10 +196,10 @@ class PytestParser(AbstractParser):
                 # tests/test_common.py::test_name[param] PASSED    [ 8%]
                 # tests/test_common.py::TestClass::test_name FAILED  [ 9%]
                 # [gw0] [  5%] PASSED tests/test_common.py::test_name  (xdist)
-                if m := _TEST_LINE_RE.search(line):
-                    test_file, test_name, test_status = m.groups()
-                elif m := _XDIST_LINE_RE.match(line):
+                if m := _XDIST_LINE_RE.match(line):
                     test_status, test_file, test_name = m.groups()
+                elif m := _TEST_LINE_RE.search(line):
+                    test_file, test_name, test_status = m.groups()
                 else:
                     continue
                 test_name = test_name.strip()
