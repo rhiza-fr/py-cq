@@ -470,3 +470,15 @@ def test_pytest_parse_xdist_verbose_lines():
     assert tr.details == {
         "tests/test_foo.py": {"test_one": "PASSED", "test_two[a b]": "FAILED"}
     }
+
+
+def test_pytest_parse_status_word_inside_parameter_id():
+    """A status word in a parameter id is not the test's status, with xdist or without."""
+    test_id = "tests/test_foo.py::test_out[a | tail-result: FAILED. 1 passed-0]"
+    expected = {"tests/test_foo.py": {test_id.split("::")[1]: "PASSED"}}
+    # With -v, xdist prints the bare id when it schedules the test.
+    xdist = f"{test_id} \n[gw0] [100%] PASSED {test_id} \n"
+    for stdout in (xdist, f"{test_id} PASSED [100%]\n"):
+        tr = PytestParser().parse(raw(stdout, return_code=0))
+        assert tr.details == expected
+        assert tr.metrics["tests"] == 1.0
