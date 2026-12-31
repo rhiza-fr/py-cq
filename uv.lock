@@ -803,7 +803,7 @@ wheels = [
 
 [[package]]
 name = "typer"
-version = "0.30.3"
+version = "0.35.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-doc" },
@@ -811,10 +811,11 @@ dependencies = [
     { name = "pydantic" },
     { name = "rich" },
     { name = "shellingham" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a7/94/0e9517ecedb99adc937b0515ee254aecc60015166a7067d47c65c3da9f51/typer-0.30.3.tar.gz", hash = "sha256:fff2bdd2c6e32764c61227ce9c3a631a94af0d049e8a4f01fef528ab5314b9b4", size = 214852, upload-time = "2026-12-28T18:27:25.384Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0e/4e/d076a521b10ef43deaaeb1ad9a8e43e426bfe5d1afe7d9034d2803ee647d/typer-0.35.0.tar.gz", hash = "sha256:05d30e1894cb77b5df7f29c62daa427e9135d4e926e836eac1a50fca8cb915d1", size = 221285, upload-time = "2026-12-31T00:30:48.136Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/db/cf/e122639bfa87cbd387039601dce7a14d1a72ca9cf1f66f9eeacd34dcb5c4/typer-0.30.3-py3-none-any.whl", hash = "sha256:f2d15aae126778b54fdd28ad795618b9c7d62df6b81ced20125ed9c77703e2cd", size = 124822, upload-time = "2026-12-28T18:27:24.2Z" },
+    { url = "https://files.pythonhosted.org/packages/44/b5/7049c6c34a47875a6d5860ed395a4750f1ca8bbacb9b95b9eb1cc184e236/typer-0.35.0-py3-none-any.whl", hash = "sha256:4c7dfb45d9c21c77873d92bbe2f43d0f13d32a5ecfe4c4ba9fa54c287ecd640e", size = 127352, upload-time = "2026-12-31T00:30:46.599Z" },
 ]
 
 [[package]]
@@ -840,9 +841,9 @@ wheels = [
 
 [[package]]
 name = "vulture"
-version = "2.16"
+version = "2.17"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/66/3e/4d08c5903b2c0c70cad583c170cc4a663fc6a61e2ad00b711fcda61358cd/vulture-2.16.tar.gz", hash = "sha256:f8d9f6e2af03011664a3c6c240c9765b3f392917d3135fddca6d6a68d359f717", size = 52680, upload-time = "2026-03-25T14:41:27.141Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/60/5a/4bdb4bfa3d7d0199668cf425b08fa8d8924049e00ab41a60650f15ac03e7/vulture-2.17.tar.gz", hash = "sha256:b4356e4971ee408a90dfb201cdc7d37b2147d44df81812bf87bd09f68d626864", size = 52733, upload-time = "2026-12-31T02:27:04.002Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f5/be/f935130312330614811dae2ea9df3f395f6d63889eb6c2e68c14507152ee/vulture-2.16-py3-none-any.whl", hash = "sha256:6e0f1c312cef1c87856957e5c2ca9608834a7c794c2180477f30bf0e4cc58eee", size = 26993, upload-time = "2026-03-25T14:41:26.21Z" },
+    { url = "https://files.pythonhosted.org/packages/8f/86/f98f9669a0efccc47befbb7c7f554a849cbe55d2daa1034e232e402bf06c/vulture-2.17-py3-none-any.whl", hash = "sha256:46e17380ff394ab343fe052a8740a8996725860aae8a48ec0619c8bcf00e3395", size = 26589, upload-time = "2026-12-31T02:27:02.987Z" },
 ]
